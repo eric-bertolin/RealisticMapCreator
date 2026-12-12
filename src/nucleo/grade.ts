@@ -149,3 +149,102 @@ export function comMoldura(campo: Float32Array, n: number): Float32Array {
   }
   return saida;
 }
+
+/**
+ * Para cada posição das faces com moldura, o índice da célula de origem.
+ * Serve para valores que não podem ser misturados, como o número da placa.
+ */
+export function origemComMoldura(n: number): Int32Array {
+  const m = n + 2;
+  const saida = new Int32Array(6 * m * m);
+  const d: [number, number, number] = [0, 0, 0];
+  let k = 0;
+  for (let face = 0; face < 6; face++)
+    for (let j = -1; j <= n; j++)
+      for (let i = -1; i <= n; i++, k++) {
+        if (i >= 0 && i < n && j >= 0 && j < n) { saida[k] = face * n * n + j * n + i; continue; }
+        saida[k] = vizinhaDeFora(n, face, i, j, d);
+      }
+  return saida;
+}
+
+/** Célula logo fora da face. No canto do cubo não há quarta célula: usa a vizinha de lado. */
+function vizinhaDeFora(n: number, face: number, i: number, j: number, d: [number, number, number]): number {
+  const canto = (i < 0 || i >= n) && (j < 0 || j >= n);
+  direcaoDaCelula(n, face, canto ? Math.min(n - 1, Math.max(0, i)) : i, j, d);
+  return celulaDaDirecao(n, d[0], d[1], d[2]);
+}
+
+/** As 8 vizinhas: as 4 de lado (i−1, i+1, j−1, j+1) e depois as 4 de canto. */
+export function vizinhas8(n: number): Int32Array {
+  const lados = vizinhas(n);
+  const saida = new Int32Array(totalDeCelulas(n) * 8);
+  const d: [number, number, number] = [0, 0, 0];
+  let k = 0;
+  for (let face = 0; face < 6; face++)
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++, k++) {
+        const dentro = i > 0 && i < n - 1 && j > 0 && j < n - 1;
+        for (let v = 0; v < 4; v++) {
+          saida[8 * k + v] = lados[4 * k + v]!;
+          const di = v & 1 ? 1 : -1, dj = v & 2 ? 1 : -1;
+          saida[8 * k + 4 + v] = dentro ? k + dj * n + di : vizinhaDeFora(n, face, i + di, j + dj, d);
+        }
+      }
+  return saida;
+}
+
+/** Lugar de uma direção nas faces com moldura: 9 posições e 9 pesos. */
+export interface Amostra { indice: Int32Array; peso: Float64Array }
+export const criarAmostra = (): Amostra => ({ indice: new Int32Array(9), peso: new Float64Array(9) });
+
+/**
+ * Prepara a leitura suave de campos com moldura em uma direção qualquer
+ * (spline quadrática). A inclinação também é contínua, então a grade média
+ * não deixa marcas no relevo fino.
+ */
+export function localizar(n: number, x: number, y: number, z: number, saida: Amostra): void {
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  let face: number, a: number, b: number;
+  if (ax >= ay && ax >= az) {
+    if (x > 0) { face = 0; a = y / ax; b = z / ax; } else { face = 1; a = z / ax; b = y / ax; }
+  } else if (ay >= az) {
+    if (y > 0) { face = 2; a = z / ay; b = x / ay; } else { face = 3; a = x / ay; b = z / ay; }
+  } else if (z > 0) { face = 4; a = x / az; b = y / az; } else { face = 5; a = y / az; b = x / az; }
+  const px = ((Math.atan(a) / QUARTO_DE_PI + 1) / 2) * n, py = ((Math.atan(b) / QUARTO_DE_PI + 1) / 2) * n;
+  const i = Math.min(n - 1, Math.max(0, Math.floor(px))), j = Math.min(n - 1, Math.max(0, Math.floor(py)));
+  const tx = px - i - 0.5, ty = py - j - 0.5;
+  const x0 = 0.5 * (0.5 - tx) ** 2, x1 = 0.75 - tx * tx, x2 = 0.5 * (0.5 + tx) ** 2;
+  const y0 = 0.5 * (0.5 - ty) ** 2, y1 = 0.75 - ty * ty, y2 = 0.5 * (0.5 + ty) ** 2;
+  const m = n + 2, base = face * m * m + j * m + i;
+  const { indice: q, peso: p } = saida;
+  q[0] = base; q[1] = base + 1; q[2] = base + 2;
+  q[3] = base + m; q[4] = base + m + 1; q[5] = base + m + 2;
+  q[6] = base + 2 * m; q[7] = base + 2 * m + 1; q[8] = base + 2 * m + 2;
+  p[0] = x0 * y0; p[1] = x1 * y0; p[2] = x2 * y0;
+  p[3] = x0 * y1; p[4] = x1 * y1; p[5] = x2 * y1;
+  p[6] = x0 * y2; p[7] = x1 * y2; p[8] = x2 * y2;
+}
+
+export function ler(campo: Float32Array, { indice: q, peso: p }: Amostra): number {
+  return campo[q[0]!]! * p[0]! + campo[q[1]!]! * p[1]! + campo[q[2]!]! * p[2]!
+    + campo[q[3]!]! * p[3]! + campo[q[4]!]! * p[4]! + campo[q[5]!]! * p[5]!
+    + campo[q[6]!]! * p[6]! + campo[q[7]!]! * p[7]! + campo[q[8]!]! * p[8]!;
+}
+
+function guardada<T>(criar: (n: number) => T): (n: number) => T {
+  const prontas = new Map<number, T>();
+  return (n) => {
+    let valor = prontas.get(n);
+    if (valor === undefined) prontas.set(n, (valor = criar(n)));
+    return valor;
+  };
+}
+
+/** Tabelas fixas da grade, criadas uma vez por processo. Não devem ser alteradas. */
+export const tabelas = {
+  direcoes: guardada(direcoes),
+  vizinhas: guardada(vizinhas),
+  vizinhas8: guardada(vizinhas8),
+  origemComMoldura: guardada(origemComMoldura),
+};

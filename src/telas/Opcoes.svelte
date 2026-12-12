@@ -1,0 +1,31 @@
+<script lang="ts" generics="V extends string">
+  /** Grupo de opções em que só uma vale, mostrado como botões lado a lado. */
+  interface Props { nome: string; opcoes: readonly (readonly [V, string])[]; valor: V; aoMudar: (valor: V) => void }
+  let { nome, opcoes, valor, aoMudar }: Props = $props();
+  const id = $props.id();
+</script>
+
+<fieldset>
+  <legend>{nome}</legend>
+  <div>
+    {#each opcoes as [v, rotulo] (v)}
+      <label>
+        <input type="radio" name={id} value={v} checked={valor === v} onchange={() => aoMudar(v)} />
+        <span>{rotulo}</span>
+      </label>
+    {/each}
+  </div>
+</fieldset>
+
+<style>
+  fieldset { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 6px; }
+  div { display: flex; border: 1px solid var(--borda); border-radius: 6px; background: var(--campo); overflow: hidden; }
+  label { position: relative; flex: 1 1 auto; margin: 0; cursor: pointer; }
+  label + label { border-left: 1px solid var(--borda); }
+  input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  span { display: grid; place-items: center; width: 100%; min-height: 34px; padding: 0 6px; font-size: 14px; }
+  label:hover span { color: var(--destaque); }
+  label input:checked + span { background: var(--destaque); color: #04202a; font-weight: 600; }
+  input:focus-visible + span { outline: 2px solid var(--texto); outline-offset: -3px; }
+</style>

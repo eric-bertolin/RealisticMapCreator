@@ -9,7 +9,7 @@
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 1;
+export const VERSAO_DO_FORMATO = 2;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 1;
 
@@ -44,6 +44,24 @@ export interface Planeta {
   momentoMa: number;
   /** Fotos em ordem de tempo. A primeira é o momento do desenho (0). */
   historico: FotoDoPlaneta[];
+  /** O que o usuário desenhou e escolheu. Nulo em saves da versão 1. */
+  desenho: DesenhoSalvo | null;
+}
+
+export interface DesenhoSalvo {
+  /** Células por lado de cada face, nos mapas abaixo. */
+  n: number;
+  /** Planeta sem placas móveis. */
+  crostaUnica: boolean;
+  /** Quantidade pedida ao sortear placas. */
+  quantidadeDePlacas: number;
+  placas: RefBloco | null;
+  /** Um por placa: eixo de giro com a velocidade em cm/ano como tamanho. */
+  giros: (readonly [number, number, number])[];
+  continentes: RefBloco | null;
+  /** Água do planeta, em oceanos da Terra. */
+  agua: number;
+  ilhas: boolean;
 }
 
 /** Retrato do planeta em um momento, na grade média. É a base da linha do tempo e da exportação. */
@@ -84,8 +102,9 @@ export function adicionarBloco(blocos: Blocos, bloco: Bloco): RefBloco {
 }
 
 export function blocosCitados(save: Save): RefBloco[] {
-  return save.sistemas.flatMap((s) =>
-    s.planetas.flatMap((p) => p.historico.flatMap((f) => Object.values(f.camadas))));
+  return save.sistemas.flatMap((s) => s.planetas.flatMap((p) => [
+    p.desenho?.placas, p.desenho?.continentes, ...p.historico.flatMap((f) => Object.values(f.camadas)),
+  ])).filter((r) => r != null);
 }
 
 export function criarSave(nome: string, agora = new Date()): Save {
@@ -116,5 +135,9 @@ export function migrar(lido: unknown): Save {
     throw new ErroDeSave('invalido');
   if (save.versaoDoFormato! > VERSAO_DO_FORMATO) throw new ErroDeSave('versaoNova');
   // As conversões de versões antigas entram aqui, uma por versão.
+  if (save.versaoDoFormato! < 2) {
+    for (const s of save.sistemas) for (const p of s.planetas) p.desenho = null;
+    save.versaoDoFormato = 2;
+  }
   return save as Save;
 }

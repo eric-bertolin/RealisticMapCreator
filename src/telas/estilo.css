@@ -8,6 +8,7 @@
   --texto-fraco: #95a5ba;
   --destaque: #4cc3e6;
   --erro: #ff9a8b;
+  --aviso: #e5b454;
   font: 15px/1.45 'Segoe UI', system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -24,3 +25,25 @@ button:hover { border-color: var(--destaque); }
 .principal:hover { background: #74d4f0; }
 :focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
 input[type='range'] { width: 100%; margin: 6px 0; accent-color: var(--destaque); }
+button:disabled { opacity: 0.45; cursor: default; }
+button:disabled:hover { border-color: var(--borda); }
+button:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+label { display: flex; justify-content: space-between; margin-top: 12px; }
+output { color: var(--texto-fraco); font-variant-numeric: tabular-nums; }
+.marca { justify-content: flex-start; align-items: center; gap: 8px; margin-top: 8px; cursor: pointer; }
+.marca input { width: 16px; height: 16px; margin: 0; accent-color: var(--destaque); }
+.linha { display: flex; gap: 8px; margin: 6px 0; }
+.linha > input, .linha > .principal { flex: 1; min-width: 0; }
+.larga { width: 100%; margin: 6px 0; }
+.icone { padding: 0 8px; }
+.ajuda { margin: 4px 0 12px; color: var(--texto-fraco); font-size: 13px; }
+.erro { color: var(--erro); }
+.aviso {
+  margin: 8px 0; padding: 8px 10px; font-size: 13px;
+  background: #2a2210; border-left: 3px solid var(--aviso); border-radius: 4px;
+}
+.aviso p { margin: 0 0 6px; }
+.aviso button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 8px 0; font-size: 13px; }
+dt { color: var(--texto-fraco); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }

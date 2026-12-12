@@ -8,6 +8,11 @@ export default defineConfig({
   use: {
     channel: 'chrome', headless: false, baseURL: 'http://localhost:4173',
     viewport: { width: 1920, height: 1080 },
+    // Sem isto, o Chrome quase para de desenhar quando outra janela cobre a do teste.
+    launchOptions: {
+      args: ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding'],
+    },
   },
   webServer: {
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',

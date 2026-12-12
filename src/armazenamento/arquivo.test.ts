@@ -11,6 +11,10 @@ function exemplo() {
   save.sistemas.push({
     id: 's', nome: 'Sistema', planetas: [{
       id: 'p', nome: 'Planeta', semente: 'abc', versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 10,
+      desenho: {
+        n: 4, crostaUnica: false, quantidadeDePlacas: 8, agua: 1, ilhas: true, giros: [[0, 4, 0]],
+        placas: adicionarBloco(blocos, new Uint8Array(96)), continentes: adicionarBloco(blocos, new Uint8Array(96).fill(1)),
+      },
       historico: [0, 10].map((momentoMa) => ({
         momentoMa, n: 4, camadas: {
           altura: adicionarBloco(blocos, Int16Array.from({ length: 96 }, (_, i) => i * 100 - 5000)),
@@ -36,7 +40,18 @@ describe('arquivo do save', () => {
   it('deixa de fora blocos que ninguém cita', () => {
     const { save, blocos } = exemplo();
     adicionarBloco(blocos, new Float32Array(1000));
-    expect(deArquivo(paraArquivo(save, blocos)).blocos.size).toBe(4);
+    expect(deArquivo(paraArquivo(save, blocos)).blocos.size).toBe(6);
+  });
+
+  it('abre um save da versão 1, que não tinha desenho', () => {
+    const { save, blocos } = exemplo();
+    const antigo = structuredClone(save) as { versaoDoFormato: number; sistemas: { planetas: { desenho?: unknown }[] }[] };
+    antigo.versaoDoFormato = 1;
+    delete antigo.sistemas[0]!.planetas[0]!.desenho;
+    const aberto = deArquivo(paraArquivo(antigo as never, blocos));
+    expect(aberto.save.versaoDoFormato).toBe(VERSAO_DO_FORMATO);
+    expect(aberto.save.sistemas[0]!.planetas[0]!.desenho).toBeNull();
+    expect(aberto.blocos.size).toBe(4);
   });
 
   it('recusa arquivos estranhos, incompletos ou de versão mais nova', () => {

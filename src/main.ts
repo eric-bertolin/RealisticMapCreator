@@ -1,7 +1,7 @@
 import { mount } from 'svelte';
-import GloboDeTeste from './telas/GloboDeTeste.svelte';
+import Planeta from './telas/Planeta.svelte';
 import './telas/estilo.css';
 import { textos } from './textos';
 
 document.title = textos.titulo;
-mount(GloboDeTeste, { target: document.getElementById('programa')! });
+mount(Planeta, { target: document.getElementById('programa')! });
