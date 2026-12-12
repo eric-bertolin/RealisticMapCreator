@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Continentes } from '../nucleo/continentes';
-import { FACES, tabelas, type Vetor } from '../nucleo/grade';
+import { GRADE_DO_CLIMA } from '../nucleo/clima';
+import { GRADE_MEDIA, tabelas, totalDeCelulas, type Vetor } from '../nucleo/grade';
 import type { Giro, Placas } from '../nucleo/placas';
 import { criarSorteio } from '../nucleo/sorteio';
-import type { RelevoParaTela } from '../processos/tarefas';
+import { CAMADAS_POR_FACE, type ClimaParaTela, type RelevoParaTela } from '../processos/tarefas';
 import { Fitas } from './fitas';
+import { tracarLinhas } from './linhas';
+import { CAMADAS, LARGURA_DA_PALETA, montarPaleta, type Camada } from './paletas';
 import { Setas } from './setas';
 import {
-  fragmentoDoGlobo, fragmentoDoHalo, verticeDoGlobo, verticeDoHalo,
+  fragmentoDoGlobo, fragmentoDoHalo, fragmentoDoMapa, verticeDoGlobo, verticeDoHalo, verticeDoMapa,
 } from './sombreadores';
 
 const RAIO_DA_TERRA_M = 6_371_000;
@@ -17,6 +20,14 @@ const DIVISOES_DA_FACE = 160;
 /** Uma volta por minuto, só para a apresentação. */
 const GIRO_POR_SEGUNDO = (2 * Math.PI) / 60;
 const SOL = new THREE.Vector3(-0.75, 0.45, 0.9).normalize();
+/** Camadas que cobrem rios e linhas, para a cor poder ser lida. */
+const SEM_RIOS: readonly Camada[] = ['temperatura', 'chuva', 'ventos', 'correntes', 'furacoes'];
+/** Posição da média do ano entre as camadas mensais. */
+export const MEDIA_DO_ANO = CAMADAS_POR_FACE - 1;
+const TROCA_DE_MES_MS = 350;
+const ZOOM_MAXIMO_DO_MAPA = 12;
+/** Um toque que anda menos que isto, em pixels, é um clique. */
+const FOLGA_DO_CLIQUE = 5;
 const COR_DA_SETA = { desenho: 0x10202c, relevo: 0xffffff };
 
 export interface DesenhoNaTela {
@@ -29,13 +40,15 @@ export interface DesenhoNaTela {
 /** Fases de um toque do lápis ou do pincel. A direção é nula fora do planeta. */
 export type Toque = (fase: 'inicio' | 'meio' | 'fim' | 'cancelado', direcao: Vetor | null) => void;
 
-/** Globo giratório. Só lê os dados que recebe; nunca calcula nem altera o planeta. */
+/** Globo giratório e mapa plano, com os mesmos dados. Só lê os dados que recebe; nunca calcula nem altera o planeta. */
 export class Globo {
   girando = true;
   /** Recebe os quadros por segundo, uma vez por segundo. */
   aoMedir: ((quadros: number) => void) | undefined;
   /** Quando definido, arrastar sobre o planeta desenha em vez de girar. */
   aoTocar: Toque | undefined;
+  /** Recebe o ponto clicado, quando não há desenho em andamento. */
+  aoConsultar: ((direcao: Vetor) => void) | undefined;
 
   #desenho: THREE.WebGLRenderer;
   #cena = new THREE.Scene();
@@ -43,15 +56,34 @@ export class Globo {
   #controles: OrbitControls;
   #planeta = new THREE.Group();
   #faces: THREE.ShaderMaterial[];
+  #mapa: THREE.ShaderMaterial;
+  #cenaPlana = new THREE.Scene();
   #rios: Fitas;
+  #ventos: Fitas;
+  #correntes: Fitas;
   #traco: Fitas;
   #setas = new Setas();
 
   #luz = { relevo: { value: 0 }, sol: { value: SOL.clone() }, luzTotal: { value: true } };
   #modo = {
-    escolhida: { value: -1 },
-    pincel: { value: new THREE.Vector4() }, celulasDoDesenho: { value: 1 }, celulas: { value: 1 },
+    escolhida: { value: -1 }, pincel: { value: new THREE.Vector4() }, marca: { value: new THREE.Vector4() },
+    celulasDoDesenho: { value: 1 }, celulas: { value: 1 },
+    camada: { value: 0 }, comVida: { value: 1 }, mes: { value: new THREE.Vector3(MEDIA_DO_ANO, MEDIA_DO_ANO, 1) },
   };
+  #texturas: Record<'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal', { value: THREE.DataArrayTexture | null }> = {
+    altura: { value: null }, desenho: { value: null }, vida: { value: null }, esteril: { value: null }, mensal: { value: null },
+  };
+  #paleta: THREE.DataTexture;
+  /** `vista`: longitude e latitude do centro, e tela por radiano. */
+  #vista = { plano: { value: false }, vista: { value: new THREE.Vector4(0, 0, 1, 1) }, desvioDaTela: { value: 0 } };
+  #centro = { lon: 0, lat: 0, zoom: 1 };
+  #emMapa = false;
+  #clima: ClimaParaTela | null = null;
+  /** Clima das linhas de corrente já traçadas. */
+  #correntesDe: ClimaParaTela | null = null;
+  #camada: Camada = 'natural';
+  #mes = MEDIA_DO_ANO;
+  #trocaDoMes = 0;
   #tamanhoDaTela = { value: new THREE.Vector2(1, 1) };
   #desenhando = true;
   #comPlacas = false;
@@ -59,9 +91,8 @@ export class Globo {
   #iluminarTudo = false;
   #raioDoPincel = 0;
 
-  #mapa: DesenhoNaTela | undefined;
-  #mapaMudou = false;
-  #texturasDoMapa: THREE.DataTexture[] = [];
+  #desenhoAtual: DesenhoNaTela | undefined;
+  #desenhoMudou = false;
 
   #mira = new THREE.Raycaster();
   #encerrar = new AbortController();
@@ -84,16 +115,20 @@ export class Globo {
     this.#camera.position.set(0.6, 1.1, 4.2);
 
     const malha = new THREE.PlaneGeometry(1, 1, DIVISOES_DA_FACE, DIVISOES_DA_FACE);
-    this.#faces = FACES.map(({ n, u, v }) => new THREE.ShaderMaterial({
-      vertexShader: verticeDoGlobo,
-      fragmentShader: fragmentoDoGlobo,
-      uniforms: {
-        altura: { value: null }, desenho: { value: null }, ...this.#luz, ...this.#modo,
-        eixoN: { value: new THREE.Vector3(...n) },
-        eixoU: { value: new THREE.Vector3(...u) },
-        eixoV: { value: new THREE.Vector3(...v) },
-      },
+    this.#paleta = new THREE.DataTexture(montarPaleta(), LARGURA_DA_PALETA, 4);
+    this.#paleta.needsUpdate = true;
+    const comuns = { ...this.#texturas, paleta: { value: this.#paleta }, ...this.#luz, ...this.#modo };
+    this.#faces = Array.from({ length: 6 }, (_, face) => new THREE.ShaderMaterial({
+      vertexShader: verticeDoGlobo, fragmentShader: fragmentoDoGlobo,
+      uniforms: { ...comuns, faceAtual: { value: face } },
     }));
+    this.#mapa = new THREE.ShaderMaterial({
+      vertexShader: verticeDoMapa, fragmentShader: fragmentoDoMapa,
+      uniforms: { ...comuns, ...this.#vista }, depthTest: false, depthWrite: false,
+    });
+    const folha = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.#mapa);
+    folha.frustumCulled = false;
+    this.#cenaPlana.add(folha);
     for (const material of this.#faces) {
       const face = new THREE.Mesh(malha, material);
       face.frustumCulled = false; // a forma final só existe na placa de vídeo
@@ -111,9 +146,13 @@ export class Globo {
         blending: THREE.AdditiveBlending,
       }),
     );
-    this.#rios = new Fitas(new THREE.Vector3(0.05, 0.2, 0.36), this.#luz, this.#tamanhoDaTela);
-    this.#traco = new Fitas(new THREE.Vector3(0.75, 0.08, 0.03), this.#luz, this.#tamanhoDaTela);
-    this.#planeta.add(halo, this.#rios.malha, this.#traco.malha, this.#setas.malha);
+    const fitas = (cor: [number, number, number], outra = cor, opacidade = 1) => new Fitas(
+      new THREE.Vector3(...cor), this.#luz, { ...this.#vista, mensal: this.#texturas.mensal, mes: this.#modo.mes }, this.#tamanhoDaTela, new THREE.Vector3(...outra), opacidade);
+    this.#rios = fitas([0.05, 0.2, 0.36]);
+    this.#traco = fitas([0.75, 0.08, 0.03]);
+    this.#ventos = fitas([0.95, 0.97, 1], undefined, 0.8);
+    this.#correntes = fitas([0.95, 0.22, 0.08], [0.1, 0.5, 1], 0.9); // quente e fria
+    this.#planeta.add(halo, this.#traco.malha, this.#setas.malha);
     this.#cena.add(this.#planeta, criarCeu());
 
     this.#ouvir(tela); // antes do controle da câmera, para decidir quem recebe o toque
@@ -134,33 +173,94 @@ export class Globo {
   }
 
   mostrarRelevo(r: RelevoParaTela): void {
-    const m = r.n + 2, porFace = 2 * m * m;
     this.#modo.celulas.value = r.n;
-    this.#faces.forEach((material, face) => {
-      const dados = r.superficie.subarray(face * porFace, (face + 1) * porFace);
-      const textura = new THREE.DataTexture(dados, m, m, THREE.RGFormat, THREE.FloatType);
-      textura.magFilter = this.#filtro;
-      textura.minFilter = this.#filtro;
-      textura.needsUpdate = true;
-      (material.uniforms.altura!.value as THREE.Texture | null)?.dispose();
-      material.uniforms.altura!.value = textura;
-    });
+    this.#trocar('altura', r.superficie, r.n + 2, 6, THREE.RGFormat, THREE.FloatType, this.#filtro);
     // A largura cresce com a raiz da água que passa, como nos rios reais.
     this.#rios.definir(r.rios, (area) => Math.min(3.2, 0.35 + 1.5 * Math.sqrt(area / 1e6)));
     this.#atualizarModo();
   }
 
+  /** Nulo enquanto o clima deste relevo não está pronto. */
+  mostrarClima(c: ClimaParaTela | null): void {
+    this.#clima = c;
+    if (c) {
+      this.#trocar('vida', c.vida, c.n + 2, 6);
+      this.#trocar('esteril', c.esteril, c.n + 2, 6);
+      this.#trocar('mensal', c.mensal, GRADE_MEDIA + 2, 6 * CAMADAS_POR_FACE, THREE.RGBAFormat, THREE.HalfFloatType);
+      this.#correntesDe = null;
+      this.#tracarFluxo();
+    }
+    this.#atualizarModo();
+  }
+
+  #trocar(
+    nome: 'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal', dados: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>, lado: number, camadas: number,
+    formato: THREE.PixelFormat = THREE.RGBAFormat, tipo: THREE.TextureDataType = THREE.UnsignedByteType,
+    filtro: THREE.MagnificationTextureFilter = THREE.LinearFilter,
+  ): void {
+    const textura = new THREE.DataArrayTexture(dados, lado, lado, camadas);
+    textura.format = formato;
+    textura.type = tipo;
+    textura.magFilter = textura.minFilter = filtro;
+    textura.unpackAlignment = 1;
+    textura.needsUpdate = true;
+    this.#texturas[nome].value?.dispose();
+    this.#texturas[nome].value = textura;
+  }
+
+  /** Linhas das correntes, ou do vento do mês escolhido. Só traça o que está na tela. */
+  #tracarFluxo(): void {
+    if (this.#clima && this.#camada === 'correntes' && this.#correntesDe !== this.#clima) {
+      this.#correntesDe = this.#clima;
+      this.#correntes.definir(
+        tracarLinhas(this.#clima.corrente, GRADE_DO_CLIMA, { quantidade: 5000, cheia: 0.5, minima: 0.015, comprimento: 0.16 }),
+        (v) => 2.4 * Math.abs(v), (v) => (v < 0 ? 1 : 0));
+    }
+    if (!this.#clima || this.#camada !== 'ventos') return;
+    const { vento } = this.#clima, total = 3 * totalDeCelulas(GRADE_DO_CLIMA);
+    let campo = vento.subarray(this.#mes * total, (this.#mes + 1) * total);
+    if (this.#mes === MEDIA_DO_ANO) {
+      campo = new Float32Array(total);
+      for (let k = 0; k < vento.length; k++) campo[k % total]! += vento[k]! / 12;
+    }
+    this.#ventos.definir(
+      tracarLinhas(campo, GRADE_DO_CLIMA, { quantidade: 3500, cheia: 9, minima: 0.4, comprimento: 0.16 }),
+      (v) => 2 * Math.abs(v));
+  }
+
   /** Pode ser chamado a cada movimento do mouse: só o último vai para a tela. */
   mostrarDesenho(mapa: DesenhoNaTela): void {
-    this.#mapa = mapa;
+    this.#desenhoAtual = mapa;
     this.#mudou = true;
-    this.#mapaMudou = true;
+    this.#desenhoMudou = true;
   }
 
   /** Alterna entre o desenho (esfera lisa) e o relevo. */
   set desenhando(sim: boolean) { this.#desenhando = sim; this.#atualizarModo(); }
   set comPlacas(sim: boolean) { this.#comPlacas = sim; this.#atualizarModo(); }
   set comSetas(sim: boolean) { this.#setas.malha.visible = sim; this.#mudou = true; }
+  /** Mapa plano no lugar do globo. O desenho é sempre feito no globo. */
+  set emMapa(sim: boolean) { this.#emMapa = sim; this.#atualizarModo(); }
+  set camada(nome: Camada) {
+    this.#camada = nome;
+    this.#modo.camada.value = CAMADAS.indexOf(nome);
+    this.#tracarFluxo();
+    this.#atualizarModo();
+  }
+  /** Com a vegetação que o clima permite, ou só rocha e solo. */
+  set comVida(sim: boolean) { this.#modo.comVida.value = sim ? 1 : 0; this.#mudou = true; }
+  /** De 0 a 11, ou MEDIA_DO_ANO. */
+  set mes(novo: number) {
+    if (novo === this.#mes) return;
+    const { value: mes } = this.#modo.mes;
+    mes.set(this.#mes, novo, 0);
+    this.#mes = novo;
+    this.#trocaDoMes = performance.now();
+    this.#tracarFluxo();
+    this.#mudou = true;
+  }
+  /** Círculo no ponto consultado. */
+  set marca(d: Vetor | null) { this.#modo.marca.value.set(...(d ?? ([0, 0, 0] as const)), d ? 1 : 0); this.#mudou = true; }
   set placaEscolhida(numero: number | null) { this.#modo.escolhida.value = numero ?? -1; this.#mudou = true; }
   set iluminarTudo(sim: boolean) { this.#iluminarTudo = sim; this.#atualizarModo(); }
   /** Quantas vezes o relevo aparece mais alto do que é. */
@@ -199,13 +299,13 @@ export class Globo {
     this.#observador.disconnect();
     this.#encerrar.abort();
     this.#controles.dispose();
-    this.#cena.traverse((o) => {
+    for (const cena of [this.#cena, this.#cenaPlana]) cena.traverse((o) => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     });
-    for (const m of this.#faces) (m.uniforms.altura!.value as THREE.Texture | null)?.dispose();
-    for (const textura of this.#texturasDoMapa) textura.dispose();
+    for (const { value } of Object.values(this.#texturas)) value?.dispose();
+    this.#paleta.dispose();
     this.#desenho.dispose();
   }
 
@@ -216,58 +316,92 @@ export class Globo {
     this.#tamanhoDaTela.value.set(largura, altura);
     this.#camera.aspect = largura / altura;
     this.#camera.setViewOffset(largura, altura, this.#margemDireita / 2, 0, largura, altura);
+    this.#ajustarMapa();
+  }
+
+  /** Pixels por radiano no mapa plano. No zoom 1, o planeta inteiro cabe na tela. */
+  get #pixelsPorRadiano(): number {
+    const { x, y } = this.#tamanhoDaTela.value;
+    return this.#centro.zoom * Math.min((x - this.#margemDireita - 32) / (2 * Math.PI), (y - 140) / Math.PI);
+  }
+
+  #ajustarMapa(): void {
+    const c = this.#centro, { x, y } = this.#tamanhoDaTela.value, escala = this.#pixelsPorRadiano;
+    const folga = Math.max(0, Math.PI / 2 - (y / 2 - 70) / escala); // até onde dá para subir sem passar do polo
+    c.lat = THREE.MathUtils.clamp(c.lat, -folga, folga);
+    c.lon = THREE.MathUtils.euclideanModulo(c.lon + Math.PI, 2 * Math.PI) - Math.PI;
+    this.#vista.vista.value.set(c.lon, c.lat, (2 * escala) / x, (2 * escala) / y);
+    this.#vista.desvioDaTela.value = -this.#margemDireita / x;
     this.#mudou = true;
   }
 
   /** Compila todas as versões já na abertura, para não travar na primeira troca. */
   #prepararProgramas(): void {
-    const { vertexShader, fragmentShader, uniforms } = this.#faces[0]!;
     const cena = new THREE.Scene(), forma = new THREE.PlaneGeometry();
-    for (const defines of [{ DESENHANDO: '' }, { COM_PLACAS: '' }, { DESENHANDO: '', COM_PLACAS: '' }, {}])
-      cena.add(new THREE.Mesh(forma, new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines })));
+    for (const { vertexShader, fragmentShader, uniforms } of [this.#faces[0]!, this.#mapa])
+      for (const defines of [
+        {}, { COM_PLACAS: '' }, { COM_CLIMA: '' }, { COM_PLACAS: '', COM_CLIMA: '' }, { DESENHANDO: '' }, { DESENHANDO: '', COM_PLACAS: '' },
+      ] as Record<string, string>[]) {
+        if ('DESENHANDO' in defines && vertexShader === verticeDoMapa) continue;
+        cena.add(new THREE.Mesh(forma, new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines })));
+      }
     void Promise.all([cena, this.#cena].map((c) => this.#desenho.compileAsync(c, this.#camera)));
   }
 
   #atualizarModo(): void {
     this.#mudou = true;
     const desenhando = this.#desenhando;
-    for (const material of this.#faces) {
+    for (const material of [...this.#faces, this.#mapa]) {
       const defines: Record<string, string> = {};
       if (desenhando) defines.DESENHANDO = '';
       if (this.#comPlacas) defines.COM_PLACAS = '';
+      if (this.#clima && !desenhando) defines.COM_CLIMA = '';
       if (Object.keys(defines).join() === Object.keys(material.defines).join()) continue;
       material.defines = defines;
       material.needsUpdate = true;
     }
     this.#luz.relevo.value = desenhando ? 0 : this.#exagero / RAIO_DA_TERRA_M;
     this.#luz.luzTotal.value = desenhando || this.#iluminarTudo;
-    this.#rios.malha.visible = !desenhando && this.#rios.malha.geometry.instanceCount > 0;
+    const plano = (this.#vista.plano.value = this.#emMapa && !desenhando), clima = this.#clima && !desenhando ? this.#camada : null;
+    this.#controles.enabled = !plano;
+    const mostrar = (fitas: Fitas, sim: boolean) => {
+      (plano ? this.#cenaPlana : this.#planeta).add(fitas.malha);
+      fitas.malha.visible = sim && fitas.malha.geometry.instanceCount > 0;
+    };
+    mostrar(this.#rios, !desenhando && !(clima && SEM_RIOS.includes(clima)));
+    this.#rios.congela = clima !== null && clima !== 'altitude';
+    mostrar(this.#ventos, clima === 'ventos');
+    mostrar(this.#correntes, clima === 'correntes');
     this.#setas.cor = desenhando ? COR_DA_SETA.desenho : COR_DA_SETA.relevo;
   }
 
   /** Leva placas e continentes para a placa de vídeo. */
-  #enviarMapa({ n, placas, giros, continentes }: DesenhoNaTela): void {
-    const origem = tabelas.origemComMoldura(n), m = n + 2;
+  #enviarDesenho({ n, placas, giros, continentes }: DesenhoNaTela): void {
+    const origem = tabelas.origemComMoldura(n);
     if (this.#modo.celulasDoDesenho.value !== n) {
       this.#modo.celulasDoDesenho.value = n;
-      this.#texturasDoMapa = this.#faces.map((material) =>
-        (material.uniforms.desenho!.value = new THREE.DataTexture(new Uint8Array(4 * m * m), m, m)));
+      this.#trocar('desenho', new Uint8Array(4 * origem.length), n + 2, 6, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.NearestFilter);
     }
-    this.#texturasDoMapa.forEach((textura, face) => {
-      const dados = textura.image.data as Uint8Array, base = face * m * m;
-      for (let k = 0; k < m * m; k++) {
-        const c = origem[base + k]!;
-        dados[4 * k] = placas ? placas[c]! : 0;
-        dados[4 * k + 1] = continentes?.[c] ? 255 : 0;
-      }
-      textura.needsUpdate = true;
-    });
+    const textura = this.#texturas.desenho.value!, dados = textura.image.data as Uint8Array;
+    for (let k = 0; k < origem.length; k++) {
+      const c = origem[k]!;
+      dados[4 * k] = placas ? placas[c]! : 0;
+      dados[4 * k + 1] = continentes?.[c] ? 255 : 0;
+    }
+    textura.needsUpdate = true;
     if (placas) this.#setas.definir(placas, giros, n);
   }
 
   /** Direção, no planeta, do ponto da tela que está sob o mouse. */
-  #apontar(e: PointerEvent): Vetor | null {
+  #apontar(e: MouseEvent): Vetor | null {
     const r = this.#desenho.domElement.getBoundingClientRect();
+    if (this.#vista.plano.value) {
+      const escala = this.#pixelsPorRadiano;
+      const longe = (e.clientX - r.left - (r.width - this.#margemDireita) / 2) / escala;
+      const lon = this.#centro.lon + longe, lat = this.#centro.lat + (r.top + r.height / 2 - e.clientY) / escala;
+      if (Math.abs(lat) > Math.PI / 2 || Math.abs(longe) > Math.PI) return null;
+      return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
+    }
     this.#mira.setFromCamera(new THREE.Vector2(
       ((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.#camera);
     const p = this.#mira.ray.intersectSphere(new THREE.Sphere(undefined, 1), new THREE.Vector3());
@@ -279,9 +413,13 @@ export class Globo {
   #ouvir(tela: HTMLCanvasElement): void {
     const opcoes = { signal: this.#encerrar.signal };
     let toque: number | null = null;
+    /** Início de um toque que pode virar clique ou arrastar o mapa. */
+    let solto: { id: number; x: number; y: number; andou: boolean } | null = null;
     tela.addEventListener('contextmenu', (e) => e.preventDefault(), opcoes);
     tela.addEventListener('pointerdown', (e) => {
       if (toque !== null) return;
+      solto = { id: e.pointerId, x: e.clientX, y: e.clientY, andou: false };
+      if (this.#vista.plano.value) { tela.setPointerCapture(e.pointerId); return; }
       const p = this.aoTocar && e.button === 0 ? this.#apontar(e) : null;
       if (!p) return; // fora do planeta, o arrasto gira a câmera
       toque = e.pointerId;
@@ -290,12 +428,38 @@ export class Globo {
       this.aoTocar!('inicio', p);
     }, opcoes);
     tela.addEventListener('pointermove', (e) => {
+      if (solto?.id === e.pointerId) {
+        const x = e.clientX - solto.x, y = e.clientY - solto.y;
+        solto.andou ||= Math.hypot(x, y) > FOLGA_DO_CLIQUE;
+        if (this.#vista.plano.value && solto.andou) {
+          this.#centro.lon -= x / this.#pixelsPorRadiano;
+          this.#centro.lat += y / this.#pixelsPorRadiano;
+          solto.x = e.clientX; solto.y = e.clientY;
+          this.#ajustarMapa();
+        }
+      }
       const p = this.#raioDoPincel || toque === e.pointerId ? this.#apontar(e) : null;
       this.#modo.pincel.value.set(...(p ?? ([0, 0, 0] as const)), p ? this.#raioDoPincel : 0);
       if (this.#raioDoPincel) this.#mudou = true;
       if (toque === e.pointerId) this.aoTocar?.('meio', p);
     }, opcoes);
+    tela.addEventListener('wheel', (e) => {
+      if (!this.#vista.plano.value) return;
+      e.preventDefault();
+      // O ponto sob o mouse fica no lugar.
+      const r = tela.getBoundingClientRect(), c = this.#centro, antes = this.#pixelsPorRadiano;
+      c.zoom = THREE.MathUtils.clamp(c.zoom * Math.exp(-e.deltaY / 700), 1, ZOOM_MAXIMO_DO_MAPA);
+      const muda = 1 / antes - 1 / this.#pixelsPorRadiano;
+      c.lon += (e.clientX - r.left - (r.width - this.#margemDireita) / 2) * muda;
+      c.lat -= (e.clientY - r.top - r.height / 2) * muda;
+      this.#ajustarMapa();
+    }, { ...opcoes, passive: false });
     const soltar = (fase: 'fim' | 'cancelado') => (e: PointerEvent) => {
+      if (solto?.id === e.pointerId) {
+        const clique = fase === 'fim' && !solto.andou && toque === null && e.button === 0 && this.#apontar(e);
+        solto = null;
+        if (clique && !this.#desenhando) this.aoConsultar?.(clique);
+      }
       if (toque !== e.pointerId) return;
       toque = null;
       this.#controles.enabled = true;
@@ -309,19 +473,23 @@ export class Globo {
   #quadro(agora: number): void {
     const passou = Math.min(0.1, (agora - this.#ultimo) / 1000);
     this.#ultimo = agora;
-    if (this.girando) { this.#planeta.rotation.y += passou * GIRO_POR_SEGUNDO; this.#mudou = true; }
+    if (this.girando && !this.#vista.plano.value) { this.#planeta.rotation.y += passou * GIRO_POR_SEGUNDO; this.#mudou = true; }
     this.#controles.update();
     this.#medir(agora);
+    const { value: mes } = this.#modo.mes;
+    if (mes.z < 1) { mes.z = Math.min(1, (performance.now() - this.#trocaDoMes) / TROCA_DE_MES_MS); this.#mudou = true; }
     if (!this.#mudou) return;
     this.#mudou = false;
-    if (this.#mapaMudou) { this.#enviarMapa(this.#mapa!); this.#mapaMudou = false; }
+    if (this.#desenhoMudou) { this.#enviarDesenho(this.#desenhoAtual!); this.#desenhoMudou = false; }
     // Com tudo iluminado, a luz vem de cima do ombro de quem olha, para o relevo aparecer.
     const sol = this.#luz.sol.value;
     if (this.#luz.luzTotal.value) sol.set(-0.55, 0.6, 1).normalize().applyQuaternion(this.#camera.quaternion);
     else sol.copy(SOL);
+    const plano = this.#vista.plano.value;
     // De longe os rios afinam; de perto, engrossam.
-    this.#rios.escala = THREE.MathUtils.clamp(1.7 / (this.#camera.position.length() - 1), 0.3, 2);
-    this.#desenho.render(this.#cena, this.#camera);
+    this.#rios.escala = plano ? THREE.MathUtils.clamp(this.#pixelsPorRadiano / 900, 0.3, 2)
+      : THREE.MathUtils.clamp(1.7 / (this.#camera.position.length() - 1), 0.3, 2);
+    this.#desenho.render(plano ? this.#cenaPlana : this.#cena, this.#camera);
   }
 
   #medir(agora: number): void {

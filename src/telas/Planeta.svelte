@@ -5,6 +5,7 @@
   import { GRADE_MEDIA } from '../nucleo/grade';
   import { textos } from '../textos';
   import { Globo } from '../visual/globo';
+  import PainelClima from './PainelClima.svelte';
   import PainelContinentes from './PainelContinentes.svelte';
   import PainelPlacas from './PainelPlacas.svelte';
   import PainelRelevo from './PainelRelevo.svelte';
@@ -20,6 +21,7 @@
   let semVideo = $state(false);
   let etapa = $state<Etapa>('placas');
   let girando = $state(false);
+  let emMapa = $state(false);
   let quadros = $state<number | null>(null);
   const sessao = new Sessao(new Banco());
 
@@ -27,9 +29,11 @@
     placas: sessao.escolhas.crostaUnica || sessao.escolhas.placas !== null,
     continentes: sessao.escolhas.continentes !== null,
     relevo: sessao.relevoAtual,
+    clima: sessao.relevoAtual && sessao.clima !== null,
   });
+  const emDesenho = $derived(etapa === 'placas' || etapa === 'continentes');
   /** O relevo só substitui o desenho na própria etapa, e quando é deste desenho. */
-  const desenhando = $derived(etapa !== 'relevo' || !sessao.relevo || !sessao.relevoAtual);
+  const desenhando = $derived(emDesenho || !sessao.relevo || !sessao.relevoAtual);
 
   onMount(() => {
     try {
@@ -47,13 +51,15 @@
     globo?.mostrarDesenho({ n: GRADE_MEDIA, placas: crostaUnica ? null : placas, giros, continentes });
   });
   $effect(() => { if (globo && sessao.relevo) globo.mostrarRelevo(sessao.relevo); });
+  $effect(() => { globo?.mostrarClima(sessao.clima); });
   $effect(() => { if (globo) globo.desenhando = desenhando; });
+  $effect(() => { if (globo) globo.emMapa = emMapa; });
   $effect(() => { if (globo) globo.girando = girando; });
   $effect(() => { if (globo) globo.margemDireita = larguraDaJanela > 720 ? 356 : 0; });
 
   function escolherEtapa(nova: Etapa) {
     etapa = nova;
-    if (nova !== 'relevo') girando = false; // desenhar em um globo girando seria impossível
+    if (nova === 'placas' || nova === 'continentes') girando = false; // desenhar em um globo girando seria impossível
   }
 
   function teclado(e: KeyboardEvent) {
@@ -69,7 +75,7 @@
 
 <svelte:window bind:innerWidth={larguraDaJanela} onkeydown={teclado} />
 
-<canvas bind:this={tela} aria-label={t.nome} class:desenho={etapa !== 'relevo'}></canvas>
+<canvas bind:this={tela} aria-label={t.nome} class:desenho={emDesenho}></canvas>
 
 <header>
   <div class="botoes">
@@ -78,7 +84,12 @@
     <button type="button" disabled={!sessao.paraRefazer} title={t.refazerAcao(sessao.paraRefazer)}
       onclick={() => sessao.refazer()}>{t.refazer}</button>
     <button type="button" onclick={() => confirmacao.showModal()}>{t.novo}</button>
-    <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
+    {#if desenhando || !emMapa}
+      <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
+    {/if}
+    {#if !desenhando}
+      <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
+    {/if}
   </div>
   <p role="status" data-salvamento={sessao.salvamento} class:erro={sessao.salvamento === 'falhou'}>
     {#if sessao.salvamento === 'falhou'}{t.naoSalvo}
@@ -107,9 +118,10 @@
   {:else if globo}
     {#if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
-    {:else}<PainelRelevo {sessao} {globo} {quadros} />{/if}
+    {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
+    {:else}<PainelClima {sessao} {globo} />{/if}
     {#if sessao.erro}<p class="erro" role="alert">{sessao.erro}</p>{/if}
-    <p class="ajuda rodape">{t.comoGirar}</p>
+    <p class="ajuda rodape">{emDesenho ? t.comoGirar : t.comoVer}</p>
   {/if}
 </aside>
 
@@ -141,7 +153,7 @@
   }
   nav { display: flex; margin: 12px -18px 14px; padding: 0 12px; border-bottom: 1px solid var(--borda); }
   nav button {
-    flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px 8px;
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px 8px; font-size: 13.5px;
     background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-fraco);
   }
   nav button:hover { color: var(--texto); }

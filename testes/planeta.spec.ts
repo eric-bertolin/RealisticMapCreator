@@ -32,7 +32,7 @@ async function sortearTudo(page: Page) {
   await botao(page, 'Relevo').click();
 }
 const gerado = (page: Page) =>
-  expect(medida(page, 'completo')).not.toHaveText('–', { timeout: 15_000 });
+  expect(medida(page, 'completo')).not.toHaveText('–', { timeout: 30_000 });
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => { throw e; });
@@ -46,7 +46,7 @@ test('nada é gerado sem pedir', async ({ page }) => {
   await botao(page, 'Continentes').click();
   expect(await mar(page)).toBe(1);
   await botao(page, 'Relevo').click();
-  await expect(botao(page, 'Gerar relevo e rios')).toBeDisabled();
+  await expect(botao(page, 'Gerar planeta')).toBeDisabled();
 });
 
 test('desenha placas com o lápis, edita o movimento, junta e desfaz', async ({ page }) => {
@@ -94,12 +94,12 @@ test('pinta e apaga continentes, e avisa quando a água não combina', async ({ 
   await page.screenshot({ path: test.info().outputPath('continentes.png') });
 
   await botao(page, 'Relevo').click();
-  await botao(page, 'Gerar relevo e rios').click();
+  await botao(page, 'Gerar planeta').click();
   await gerado(page);
   await page.screenshot({ path: test.info().outputPath('crostaUnica.png') });
 });
 
-test('gera o relevo dentro das metas', async ({ page }, info) => {
+test('gera o planeta dentro das metas', async ({ page }, info) => {
   await sortearTudo(page);
   await page.getByText('Desempenho').click();
   // Maior intervalo em que a tela deixou de responder.
@@ -109,13 +109,13 @@ test('gera o relevo dentro das metas', async ({ page }, info) => {
     let antes = performance.now();
     setInterval(() => { const t = performance.now(); w.pior = Math.max(w.pior, t - antes); antes = t; }, 5);
   });
-  await botao(page, 'Gerar relevo e rios').click();
+  await botao(page, 'Gerar planeta').click();
   await gerado(page);
   const trava = await page.evaluate(() => (window as unknown as { pior: number }).pior);
   await botao(page, 'Girar globo').click(); // parado, o globo não é redesenhado
   await page.waitForTimeout(3500);
   const r = {
-    previa: await numero(page, 'previa'), completo: await numero(page, 'completo'),
+    previa: await numero(page, 'previa'), relevo: await numero(page, 'relevo'), completo: await numero(page, 'completo'),
     quadros: await numero(page, 'quadros'), trava: Math.round(trava),
     video: await medida(page, 'video').innerText(),
   };
@@ -123,19 +123,29 @@ test('gera o relevo dentro das metas', async ({ page }, info) => {
   await page.waitForTimeout(2500);
   const comPlacas = await numero(page, 'quadros');
   await page.getByText('Limites das placas').click();
-  console.log(JSON.stringify({ ...r, comPlacas }));
+  // Com o clima, a pior tela é a natural com neve; o aviso de quadros só aparece na etapa do relevo.
+  await botao(page, 'Ver clima').click();
+  await page.waitForTimeout(500);
+  const comClima = await page.evaluate(() => new Promise<number>((pronto) => {
+    let quadros = 0;
+    const inicio = performance.now();
+    const contar = (t: number) => { quadros++; if (t - inicio < 2000) requestAnimationFrame(contar); else pronto(Math.round((quadros * 1000) / (t - inicio))); };
+    requestAnimationFrame(contar);
+  }));
+  console.log(JSON.stringify({ ...r, comPlacas, comClima }));
   await page.screenshot({ path: info.outputPath('relevo.png') });
   expect(r.previa).toBeLessThan(1);
-  expect(r.completo).toBeLessThan(4);
+  expect(r.completo).toBeLessThan(15);
   expect(r.trava).toBeLessThan(100);
   const meta = /intel/i.test(r.video) ? 30 : 58;
   expect(r.quadros).toBeGreaterThanOrEqual(meta);
   expect(comPlacas).toBeGreaterThanOrEqual(meta);
+  expect(comClima).toBeGreaterThanOrEqual(meta);
 });
 
 test('salva sozinho, reabre igual e começa outro sem perder o desfazer', async ({ page }) => {
   await sortearTudo(page);
-  await botao(page, 'Gerar relevo e rios').click();
+  await botao(page, 'Gerar planeta').click();
   await gerado(page);
   await page.waitForTimeout(600);
   await salvo(page);
@@ -154,12 +164,66 @@ test('salva sozinho, reabre igual e começa outro sem perder o desfazer', async 
 
 test('cancelar interrompe, e mudar o desenho pede um relevo novo', async ({ page }) => {
   await sortearTudo(page);
-  await botao(page, 'Gerar relevo e rios').click();
+  await botao(page, 'Gerar planeta').click();
   await botao(page, 'Cancelar').click();
-  await expect(botao(page, 'Gerar relevo e rios')).toBeVisible();
+  await expect(botao(page, 'Gerar planeta')).toBeVisible();
   await expect(medida(page, 'completo')).toHaveText('–');
-  await botao(page, 'Gerar relevo e rios').click();
+  await botao(page, 'Gerar planeta').click();
   await gerado(page);
   await page.getByText('Ilhas vulcânicas').click();
   await expect(page.locator('[data-aviso="mudou"]')).toBeVisible();
+});
+
+test('mostra as camadas do clima no globo e no mapa, e o clima do lugar clicado', async ({ page }, info) => {
+  await sortearTudo(page);
+  await botao(page, 'Clima').click();
+  await expect(page.getByText('Gere o planeta na etapa Relevo')).toBeVisible();
+  await botao(page, 'Relevo').click();
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await botao(page, 'Ver clima e biomas').click();
+
+  /** Texto de um ponto, para comparar o globo com o mapa. */
+  const ponto = page.locator('[data-ponto]');
+  const clicar = (x: number, y: number) => page.mouse.click(CENTRO.x + x, CENTRO.y + y);
+  await clicar(0, 0);
+  await expect(ponto).toContainText('Chuva por ano');
+  await botao(page, 'Ver mapa plano').click();
+  await clicar(0, 0);
+  const equador = await ponto.innerText();
+  expect(equador).toMatch(/0° N, 0° L/);
+
+  for (const nome of ['Natural', 'Altitude', 'Temperatura', 'Chuva', 'Ventos', 'Correntes', 'Climas', 'Biomas', 'Furacões']) {
+    await page.getByRole('radio', { name: nome, exact: true }).check({ force: true });
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: info.outputPath(`mapa-${nome}.png`) });
+  }
+  const soma = async () => (await page.locator('[data-legenda] b').allInnerTexts())
+    .reduce((s, v) => s + (v.startsWith('<') ? 0.5 : parseFloat(v)), 0);
+  await page.getByRole('radio', { name: 'Climas', exact: true }).check({ force: true });
+  expect(Math.abs(await soma() - 100)).toBeLessThan(8); // cada linha é arredondada
+
+  // O mês muda a cor do mapa, e a média do ano volta ao início.
+  await page.getByRole('radio', { name: 'Temperatura', exact: true }).check({ force: true });
+  const imagem = async () => { await page.waitForTimeout(600); return (await page.screenshot({ clip: { x: 100, y: 200, width: 1300, height: 700 } })).toString('base64'); };
+  await page.locator('#mes').fill('0');
+  const janeiro = await imagem();
+  await page.locator('#mes').fill('6');
+  expect(await imagem()).not.toBe(janeiro);
+  await botao(page, 'Passar os meses').click();
+  await expect(page.locator('[data-mes]')).not.toHaveText('Julho');
+  await botao(page, 'Parar').click();
+
+  // Arrastar move o mapa: o mesmo lugar da tela passa a ser outro lugar do planeta.
+  await arrastar(page, [[0, 0], [-200, 0]]);
+  expect(await ponto.innerText()).toBe(equador); // arrastar não escolhe outro lugar
+  await clicar(0, 0);
+  expect(await ponto.innerText()).not.toBe(equador);
+
+  await page.getByRole('radio', { name: 'Natural', exact: true }).check({ force: true });
+  await botao(page, 'Ver globo').click();
+  await page.waitForTimeout(400);
+  const comVida = await imagem();
+  await page.getByText('Vegetação que o clima permite').click();
+  expect(await imagem()).not.toBe(comVida);
 });

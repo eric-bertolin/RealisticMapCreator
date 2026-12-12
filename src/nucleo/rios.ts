@@ -1,7 +1,8 @@
 /**
  * Terceira parte do relevo: a água escorre, cava vales e forma rios e lagos.
  *
- * A chuva ainda é igual em todo o planeta; o clima entra na parte 3.
+ * A água de cada ponto vem da chuva calculada pelo clima. Na prévia, antes do
+ * clima, a chuva é igual em todo o planeta.
  * - Caminho da água: inundação por prioridade (Barnes et al., 2014).
  * - Erosão: E = K · área^m · inclinação, resolvida de uma vez por volta
  *   (Braun e Willett, 2013).
@@ -16,17 +17,25 @@ export interface ResultadoDosRios {
   altura: Float32Array<ArrayBuffer>;
   /** Profundidade da água dos lagos, em metros. Zero fora deles. */
   lago: Float32Array<ArrayBuffer>;
-  /** Para onde escorre a água de cada célula. No mar, −1. */
+  /** Para onde escorre a água de cada célula. No mar e nos lagos sem saída, −1. */
   destino: Int32Array;
-  /** Área que escoa por cada célula, em km². */
+  /** Água que passa por cada célula, em km² de terra com o escoamento médio da Terra. */
   drenagem: Float32Array;
+}
+
+/** Água que o clima entrega e tira, em mm por ano, para cada célula. */
+export interface AguaDoClima {
+  /** Parte da chuva que escorre. */
+  escoamento: Float32Array;
+  /** Evaporação de um lago menos a chuva que cai nele. Pode ser negativa. */
+  perdaNoLago: Float32Array;
 }
 
 /** Diferença mínima de altura para a água sempre ter para onde descer, em metros. */
 const DESNIVEL = 0.01;
 const MAR = -1, SEM_VISITA = -2;
 
-export function* calcularRios(entrada: Float32Array, n: number): Tarefa<ResultadoDosRios> {
+export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoClima): Tarefa<ResultadoDosRios> {
   const total = totalDeCelulas(n), porFace = n * n;
   const viz = tabelas.vizinhas8(n);
   const altura = new Float32Array(entrada);
@@ -37,7 +46,7 @@ export function* calcularRios(entrada: Float32Array, n: number): Tarefa<Resultad
   /** Altura da água se toda depressão enchesse até transbordar. */
   const cheia = new Float64Array(total);
   const destino = new Int32Array(total), ordem = new Int32Array(total), drenagem = new Float32Array(total);
-  const fila = new Fila(total);
+  const fila = new Fila(total), lago = new Float32Array(total);
   let terras = 0;
 
   // A erosão nunca leva a terra para baixo do mar, então a costa é procurada uma vez só.
@@ -53,10 +62,14 @@ export function* calcularRios(entrada: Float32Array, n: number): Tarefa<Resultad
   // Planeta sem mar: a água vai para o ponto mais baixo.
   if (altura[menor]! > 0) { semVisita[menor] = MAR; saidas.push(menor); }
 
-  const escoar = () => {
+  /** Água própria de cada célula. Mesmo no deserto, os vales guardam a erosão de chuvas raras. */
+  const propria = (k: number, minima: number) =>
+    area[k % porFace]! * (clima ? Math.max(minima, clima.escoamento[k]!) / RIOS.escoamentoDaTerra : 1);
+
+  const escoar = (minima: number) => {
     terras = 0;
     destino.set(semVisita);
-    for (const k of saidas) { cheia[k] = Math.max(0, altura[k]!); fila.por(k, cheia[k]!); }
+    for (const k of saidas) { cheia[k] = Math.max(0, altura[k]! + lago[k]!); fila.por(k, cheia[k]!); }
     while (fila.quantidade) {
       const k = fila.tirar(), nivel = cheia[k]!;
       if (destino[k] !== MAR) {
@@ -78,7 +91,7 @@ export function* calcularRios(entrada: Float32Array, n: number): Tarefa<Resultad
         fila.por(o, cheia[o]!);
       }
     }
-    for (let q = 0; q < terras; q++) drenagem[ordem[q]!] = area[ordem[q]! % porFace]!;
+    for (let q = 0; q < terras; q++) drenagem[ordem[q]!] = propria(ordem[q]!, minima);
     for (let q = terras - 1; q >= 0; q--) {
       const k = ordem[q]!, o = destino[k]!;
       if (destino[o] !== MAR) drenagem[o]! += drenagem[k]!;
@@ -86,7 +99,7 @@ export function* calcularRios(entrada: Float32Array, n: number): Tarefa<Resultad
   };
 
   for (let volta = 0; volta < RIOS.voltas; volta++) {
-    escoar();
+    escoar(RIOS.escoamentoDaErosao);
     yield 0.1 + (0.8 * (volta + 0.6)) / (RIOS.voltas + 0.6);
     for (let q = 0; q < terras; q++) {
       const k = ordem[q]!, o = destino[k]!;
@@ -105,12 +118,62 @@ export function* calcularRios(entrada: Float32Array, n: number): Tarefa<Resultad
       if (h > s / 4) altura[k] = Math.max(0.5, h + 0.12 * (s / 4 - h));
     }
   }
-  escoar();
-  const lago = new Float32Array(total);
+  // Onde evapora mais do que chega, o lago encolhe e perde a saída. A água em
+  // volta passa a descer para ele, então o caminho é refeito uma vez.
+  for (let volta = 0; volta < 2; volta++) {
+    escoar(0);
+    for (let q = 0; q < terras; q++) {
+      const k = ordem[q]!, funda = cheia[k]! - altura[k]!;
+      lago[k] = funda > RIOS.lagoMinimo ? funda : 0;
+    }
+    if (!clima || !equilibrarLagos(clima, volta === 0)) break;
+  }
   for (let q = 0; q < terras; q++) {
-    const k = ordem[q]!, funda = cheia[k]! - altura[k]!;
-    if (funda > RIOS.lagoMinimo) lago[k] = funda;
-    else altura[k] = cheia[k]!;
+    const k = ordem[q]!;
+    if (cheia[k]! - altura[k]! <= RIOS.lagoMinimo) altura[k] = cheia[k]!;
+  }
+
+  /** Refaz a soma da água descontando a evaporação dos lagos. Diz se algum perdeu a saída. */
+  function equilibrarLagos({ perdaNoLago }: AguaDoClima, abrirCaminho: boolean): boolean {
+    const dono = new Int32Array(total).fill(-1), saldo = new Map<number, number>(), celulas = new Map<number, number[]>();
+    for (let q = 0; q < terras; q++) {
+      const k = ordem[q]!, o = destino[k]!;
+      drenagem[k] = lago[k] ? 0 : propria(k, 0);
+      if (!lago[k]) continue;
+      const d = o >= 0 && dono[o]! >= 0 ? dono[o]! : k;
+      dono[k] = d;
+      if (d === k) { saldo.set(d, 0); celulas.set(d, []); }
+      celulas.get(d)!.push(k);
+      saldo.set(d, saldo.get(d)! - (area[k % porFace]! * perdaNoLago[k]!) / RIOS.escoamentoDaTerra);
+    }
+    let fechou = false;
+    for (let q = terras - 1; q >= 0; q--) {
+      const k = ordem[q]!, o = destino[k]!, d = dono[k]!;
+      if (d === k) {
+        drenagem[k] = Math.max(0, saldo.get(d)!);
+        if (saldo.get(d)! < 0) { encolher(celulas.get(d)!, saldo.get(d)!, perdaNoLago, abrirCaminho); fechou = true; }
+      }
+      if (d >= 0 && d !== k) continue;
+      if (destino[o] === MAR) continue;
+      if (dono[o]! >= 0) saldo.set(dono[o]!, saldo.get(dono[o]!)! + drenagem[k]!);
+      drenagem[o]! += drenagem[k]!;
+    }
+    return fechou;
+  }
+
+  /** Baixa o nível até a evaporação igualar a água que chega. */
+  function encolher(celulas: number[], falta: number, perdaNoLago: Float32Array, abrirCaminho: boolean): void {
+    const perde = (k: number) => Math.max(0, (area[k % porFace]! * perdaNoLago[k]!) / RIOS.escoamentoDaTerra);
+    celulas.sort((a, b) => lago[b]! - lago[a]!);
+    let chega = falta;
+    for (const k of celulas) chega += perde(k);
+    let q = 0;
+    for (let gasto = 0; q < celulas.length; q++) if ((gasto += perde(celulas[q]!)) > chega) break;
+    const baixa = q < celulas.length ? lago[celulas[q]!]! : 0;
+    celulas.forEach((k) => { lago[k] = Math.max(0, lago[k]! - baixa); });
+    if (!abrirCaminho) return;
+    // Sem nenhuma célula cheia, a água some no ponto mais fundo.
+    for (const k of celulas) if (lago[k] || k === celulas[0]) { semVisita[k] = MAR; saidas.push(k); }
   }
   return { altura, lago, destino, drenagem };
 }

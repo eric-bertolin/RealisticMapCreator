@@ -28,9 +28,17 @@ Depois, abra http://localhost:5173 no Chrome ou no Edge.
 | Pasta | Conteúdo |
 |---|---|
 | `src/nucleo` | Fórmulas e simulações, sem depender da tela |
+| `src/dados` | Tabelas de radiação usadas pelo clima |
 | `src/processos` | Roda os cálculos fora da tela principal |
 | `src/estado` | Dados abertos, desfazer e refazer |
 | `src/armazenamento` | Formato e arquivo do save |
 | `src/visual` | 3D |
 | `src/telas` | Botões, sliders e avisos |
 | `src/textos` | Textos da interface, um arquivo por idioma |
+| `ferramentas` | Conversão das tabelas originais |
+| `testes` | Uso do programa no Chrome, e a Terra reduzida para conferir o clima |
+
+## Dados de terceiros
+
+- As tabelas de radiação em `src/dados` foram convertidas do [HEXTOR](https://github.com/BlueMarbleSpace/hextor), de Haqq-Misra e Hayworth, com licença MIT. O aviso está em `src/dados/LICENSE-HEXTOR.txt`.
+- A origem de `testes/dados/terra.bin` está em `testes/dados/LEIAME.md`.

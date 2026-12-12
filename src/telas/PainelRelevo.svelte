@@ -6,7 +6,7 @@
   import type { Globo } from '../visual/globo';
   import Dado from './Dado.svelte';
 
-  let { sessao, globo, quadros }: { sessao: Sessao; globo: Globo; quadros: number | null } = $props();
+  let { sessao, globo, quadros, emMapa, verClima }: { sessao: Sessao; globo: Globo; quadros: number | null; emMapa: boolean; verClima: () => void } = $props();
   const t = textos.relevo, m = textos.medidas;
 
   let exagero = $state(12);
@@ -31,6 +31,7 @@
   $effect(() => { globo.comPlacas = comPlacas && (mostrarPlacas || !sessao.relevoAtual); });
   $effect(() => { globo.comSetas = setas && comPlacas; });
   $effect(() => { globo.iluminarTudo = iluminar; });
+  $effect(() => { globo.camada = 'altitude'; });
   onMount(() => () => { globo.comPlacas = globo.comSetas = false; });
 
   function mudarSemente(valor: string) {
@@ -52,11 +53,18 @@
   onchange={(ev) => sessao.aplicar(textos.acoes.ilhas, { ilhas: ev.currentTarget.checked })} />{t.ilhas}</label>
 <p class="ajuda">{t.ilhasAjuda}</p>
 
-{#if sessao.progresso === null}
+{#if sessao.progresso === null && sessao.formulasMudaram}
+  <div class="aviso" data-aviso="formulas">
+    <p>{t.formulas}</p>
+    <button type="button" onclick={() => sessao.gerar()}>{t.recalcular}</button>
+    <button type="button" onclick={() => (sessao.formulasMudaram = false)}>{t.agoraNao}</button>
+  </div>
+{:else if sessao.progresso === null}
   <button type="button" class="principal larga" disabled={!sessao.podeGerar} onclick={() => sessao.gerar()}>{t.gerar}</button>
   {#if !sessao.podeGerar}
     <p class="aviso">{comPlacas || e.crostaUnica ? t.faltaContinente : textos.continentes.faltamPlacas}</p>
-  {:else if sessao.relevo && !sessao.relevoAtual}<p class="aviso" data-aviso="mudou">{t.mudou}</p>{/if}
+  {:else if sessao.relevo && !sessao.relevoAtual}<p class="aviso" data-aviso="mudou">{t.mudou}</p>
+  {:else if sessao.clima}<button type="button" class="larga" onclick={verClima}>{t.verClima}</button>{/if}
 {:else}
   <button type="button" class="larga" onclick={() => sessao.cancelar()}>{t.cancelar}</button>
   <progress max="1" value={sessao.progresso} aria-label={t.calculando}></progress>
@@ -68,19 +76,19 @@
 <label class="marca"><input type="checkbox" bind:checked={iluminar} />{t.iluminar}</label>
 {#if comPlacas}
   <label class="marca"><input type="checkbox" bind:checked={mostrarPlacas} />{t.mostrarPlacas}</label>
-  <label class="marca"><input type="checkbox" bind:checked={setas} />{t.setas}</label>
+  {#if !emMapa}<label class="marca"><input type="checkbox" bind:checked={setas} />{t.setas}</label>{/if}
 {/if}
 
 {#if resumo}
   <h2>{t.resumo}</h2>
   <dl data-resumo>{#each linhas as [nome, valor] (nome)}<dt>{nome}</dt><dd>{valor}</dd>{/each}</dl>
-  <p class="ajuda">{t.chuva}</p>
 {/if}
 
 <details>
   <summary>{m.nome}</summary>
   <dl>
     <dt>{m.previa}</dt><dd data-medida="previa">{sessao.tempos.previa === null ? '–' : m.segundos(sessao.tempos.previa)}</dd>
+    <dt>{m.relevo}</dt><dd data-medida="relevo">{sessao.tempos.relevo === null ? '–' : m.segundos(sessao.tempos.relevo)}</dd>
     <dt>{m.completo}</dt><dd data-medida="completo">{sessao.tempos.completo === null ? '–' : m.segundos(sessao.tempos.completo)}</dd>
     <dt>{m.quadros}</dt><dd data-medida="quadros">{quadros ?? '–'}</dd>
     <dt>{m.video}</dt><dd class="longo" data-medida="video">{globo.placaDeVideo}</dd>

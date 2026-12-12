@@ -11,7 +11,9 @@ export default defineConfig({
     // Sem isto, o Chrome quase para de desenhar quando outra janela cobre a do teste.
     launchOptions: {
       args: ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows',
-        '--disable-renderer-backgrounding'],
+        '--disable-renderer-backgrounding',
+        // `RTX=1 npm run test:tela` mede com a placa de vídeo dedicada. Sem isso, o Chrome escolhe a integrada.
+        ...(process.env.RTX ? ['--force_high_performance_gpu'] : [])],
     },
   },
   webServer: {

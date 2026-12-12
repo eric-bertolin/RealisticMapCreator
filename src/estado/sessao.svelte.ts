@@ -6,24 +6,32 @@ import type { Armazenamento } from '../armazenamento/banco';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import { faixaDeMar } from '../nucleo/continentes';
 import { sortearGiros } from '../nucleo/placas';
-import { Equipe, gerarRelevo } from '../processos/gerarRelevo';
+import { TERRA } from '../nucleo/constantes';
+import { Equipe, gerarPlaneta } from '../processos/gerarPlaneta';
 import { foiCancelado } from '../processos/processador';
-import type { RelevoParaTela } from '../processos/tarefas';
+import type { ClimaParaTela, RelevoParaTela } from '../processos/tarefas';
 import { textos } from '../textos';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import { Conversor, escolhasIniciais, mesmoRelevo, novaSemente, paraDesenho, type Escolhas, type Foto } from './planeta';
 
 const ESPERA_PARA_SALVAR_MS = 400;
 
+/** Segundos desde o pedido até cada parte aparecer. */
+type Tempos = Record<'previa' | 'relevo' | 'completo', number | null>;
+
 export class Sessao {
   escolhas = $state.raw<Escolhas>(escolhasIniciais());
   relevo = $state.raw<RelevoParaTela | null>(null);
-  /** Progresso do relevo, de 0 a 1, ou nulo quando não há cálculo. */
+  /** Sempre do mesmo planeta que `relevo`. Nulo até ficar pronto. */
+  clima = $state.raw<ClimaParaTela | null>(null);
+  /** O planeta salvo foi gerado com fórmulas antigas, e refazê-lo mudaria o resultado. */
+  formulasMudaram = $state(false);
+  /** Progresso da geração, de 0 a 1, ou nulo quando não há cálculo. */
   progresso = $state<number | null>(null);
   sorteando = $state(false);
   erro = $state('');
   salvamento = $state<'salvo' | 'salvando' | 'falhou' | null>(null);
-  tempos = $state<{ previa: number | null; completo: number | null }>({ previa: null, completo: null });
+  tempos = $state<Tempos>({ previa: null, relevo: null, completo: null });
   paraDesfazer = $state<string>();
   paraRefazer = $state<string>();
 
@@ -56,7 +64,8 @@ export class Sessao {
       this.#linha = new LinhaDeAcoes(lido.escolhas);
       this.#mostrarAtual();
       this.salvamento = 'salvo';
-      if (lido.relevo) void this.gerar();
+      this.formulasMudaram = lido.relevo && lido.formulasAntigas;
+      if (lido.relevo && !lido.formulasAntigas) void this.gerar();
       return lido.relevo;
     } catch {
       this.erro = textos.planeta.naoAbriu;
@@ -112,23 +121,29 @@ export class Sessao {
     this.#controle?.abort();
     const meu = (this.#controle = new AbortController());
     this.erro = '';
+    this.formulasMudaram = false;
     this.progresso = 0;
-    this.tempos = { previa: null, completo: null };
+    this.tempos = { previa: null, relevo: null, completo: null };
     const inicio = performance.now();
     const passou = () => (performance.now() - inicio) / 1000;
     try {
-      const { campos, relevo } = await gerarRelevo(this.#equipe, desenho, {
+      const { campos, relevo, clima } = await gerarPlaneta(this.#equipe, desenho, TERRA, {
         sinal: meu.signal,
         aoProgredir: (v) => { if (this.#controle === meu) this.progresso = v; },
         aoTerPrevia: (previa) => {
+          this.clima = null;
           this.relevo = previa;
           this.#origem = { escolhas, foto: {} };
-          this.tempos = { previa: passou(), completo: null };
+          this.tempos = { ...this.tempos, previa: passou() };
+        },
+        aoTerRelevo: (pronto) => {
+          this.relevo = pronto;
+          this.tempos = { ...this.tempos, relevo: passou() };
         },
       });
-      this.relevo = relevo;
+      this.clima = clima;
       this.tempos = { ...this.tempos, completo: passou() };
-      const foto: Foto = { altura: relevo.alturaMedia, crosta: desenho.continentes };
+      const foto: Foto = { altura: relevo.alturaMedia, crosta: desenho.continentes, ...clima.foto };
       if (desenho.placas) { foto.placa = desenho.placas; foto.idadeDaCrosta = campos.idade as Uint8Array<ArrayBuffer>; }
       this.#origem = { escolhas, foto };
       this.#agendarSalvamento();
@@ -152,6 +167,7 @@ export class Sessao {
     this.#mostrarAtual();
     if (this.progresso !== null && !mesmoRelevo(antes, this.escolhas)) this.cancelar();
     this.erro = '';
+    this.formulasMudaram = false;
     this.#agendarSalvamento();
   }
 

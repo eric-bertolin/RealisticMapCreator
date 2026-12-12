@@ -11,7 +11,7 @@
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
 export const VERSAO_DO_FORMATO = 2;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
-export const VERSAO_DOS_CALCULOS = 1;
+export const VERSAO_DOS_CALCULOS = 2;
 
 export interface RefBloco {
   id: string;

@@ -1,12 +1,14 @@
 const numero = (v: number, casas = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const porcento = (v: number) => `${numero(v * 100)}%`;
 
+const graus = (v: number) => `${numero(v, 1)} °C`;
+
 export const pt = {
   titulo: 'Realistic Map Creator',
   nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta' },
   planeta: {
     nome: 'Planeta',
-    etapas: { placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo' },
+    etapas: { placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
@@ -16,9 +18,11 @@ export const pt = {
     novoAviso: 'O planeta atual sai do salvamento automático. Dá para voltar com Desfazer enquanto esta página estiver aberta.',
     novoConfirmar: 'Começar novo', voltar: 'Voltar',
     sortear: 'Sortear', girarGlobo: 'Girar globo', pausarGlobo: 'Pausar giro',
+    verMapa: 'Ver mapa plano', verGlobo: 'Ver globo',
     salvo: 'Salvo', salvando: 'Salvando', naoSalvo: 'Não foi possível salvar neste navegador.',
     naoAbriu: 'Não foi possível abrir o planeta salvo. Ele continua guardado até você criar outro.',
     comoGirar: 'Arraste fora do planeta, ou com o botão direito, para girar. A roda do mouse aproxima.',
+    comoVer: 'Arraste para girar o globo ou mover o mapa. A roda do mouse aproxima.',
   },
   acoes: {
     crosta: 'tipo de crosta', sortearPlacas: 'sortear placas', desenharPlaca: 'desenhar placa',
@@ -66,10 +70,12 @@ export const pt = {
     faltamPlacas: 'Desenhe ou sorteie as placas antes, ou escolha crosta única.',
   },
   relevo: {
-    gerar: 'Gerar relevo e rios', cancelar: 'Cancelar', calculando: 'Calculando o relevo',
-    faltaContinente: 'Desenhe ou sorteie os continentes para gerar o relevo.',
-    mudou: 'O desenho mudou depois deste relevo. Gere de novo para atualizar.',
-    erro: 'Não foi possível gerar o relevo.',
+    gerar: 'Gerar planeta', cancelar: 'Cancelar', calculando: 'Calculando o planeta',
+    faltaContinente: 'Desenhe ou sorteie os continentes para gerar o planeta.',
+    mudou: 'O desenho mudou depois deste planeta. Gere de novo para atualizar.',
+    formulas: 'Este planeta foi gerado com fórmulas antigas. Com as atuais, o clima entra e os vales e rios mudam. O desenho continua igual.',
+    recalcular: 'Recalcular', agoraNao: 'Agora não',
+    erro: 'Não foi possível gerar o planeta.', verClima: 'Ver clima e biomas',
     semente: 'Semente', sementeAjuda: 'Define os detalhes sorteados. A mesma semente com o mesmo desenho gera o mesmo planeta.',
     ilhas: 'Ilhas vulcânicas', ilhasAjuda: 'Vulcões no mar podem criar ilhas que você não desenhou.',
     ver: 'Visualização', exagero: 'Exagero do relevo', vezes: (n: number) => `${n}×`,
@@ -77,10 +83,56 @@ export const pt = {
     resumo: 'Resultado', mar: 'Mar', oceanos: 'Água necessária', maisAlto: 'Ponto mais alto', maisFundo: 'Ponto mais fundo',
     alturaMedia: 'Altura média da terra', profundidadeMedia: 'Profundidade média do mar', lagos: 'Lagos, na terra',
     metros: (v: number) => `${numero(v)} m`,
-    chuva: 'Os rios ainda consideram chuva igual em todo o planeta. O clima entra na próxima parte.',
+  },
+  clima: {
+    falta: 'Gere o planeta na etapa Relevo para ver o clima.', calculando: 'O clima aparece quando o cálculo terminar.',
+    antigo: 'O desenho mudou depois deste clima. Gere o planeta de novo para atualizar.',
+    camada: 'Camada',
+    camadas: {
+      natural: 'Natural', altitude: 'Altitude', temperatura: 'Temperatura', chuva: 'Chuva', ventos: 'Ventos',
+      correntes: 'Correntes', climas: 'Climas', biomas: 'Biomas', furacoes: 'Furacões',
+    },
+    explicacao: {
+      natural: 'A neve e o gelo do mar mudam com o mês.',
+      altitude: 'Sem neve nem vegetação, para ler o relevo.',
+      temperatura: 'Na superfície, com o efeito da altitude. O tom mais claro marca 0 °C.',
+      chuva: 'Inclui a neve, em milímetros de água por mês.',
+      ventos: 'Ventos da superfície. A linha engrossa na direção em que o ar vai.',
+      correntes: 'Correntes da superfície, na média do ano. A linha engrossa na direção em que a água vai.',
+      climas: 'Climas de Köppen-Geiger.',
+      biomas: 'Vegetação que o clima permite, sem a ação de seres vivos que ainda não existem.',
+      furacoes: 'Onde o mar e o vento do mês permitem que furacões se formem.',
+    },
+    vida: 'Vegetação que o clima permite', mes: 'Mês', media: 'Média do ano', passar: 'Passar os meses', parar: 'Parar',
+    meses: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
+    graus, mm: (v: number) => `${numero(v)} mm`, porcento: (v: number) => (v < 0.01 ? '< 1%' : porcento(v)),
+    quente: 'Vai para os polos (água mais quente)', fria: 'Vai para o equador (água mais fria)',
+    legenda: 'Parte da terra', semTerra: 'Este planeta não tem terra.', semFuracoes: 'Nenhuma região com condições para furacões neste mês.',
+    resumo: 'Planeta', temperatura: 'Temperatura média', chuva: 'Chuva por ano', maxima: 'Mês mais quente, em um lugar', minima: 'Mês mais frio, em um lugar',
+    ponto: 'Lugar escolhido', clique: 'Clique no planeta para ver o clima de um lugar.', fechar: 'Fechar',
+    mar: 'Mar', altitude: 'Altitude', profundidade: 'Profundidade', mediaDoLugar: 'Temperatura média', chuvaDoLugar: 'Chuva por ano',
+    coordenadas: (lat: number, lon: number) =>
+      `${numero(Math.abs(lat), 1)}° ${lat < 0 ? 'S' : 'N'}, ${numero(Math.abs(lon), 1)}° ${lon < 0 ? 'O' : 'L'}`,
+    grafico: 'Temperatura (linha) e chuva (barras) de cada mês',
+    nomes: {
+      Af: 'Equatorial úmido', Am: 'Tropical de monção', Aw: 'Tropical com estação seca',
+      BWh: 'Deserto quente', BWk: 'Deserto frio', BSh: 'Semiárido quente', BSk: 'Semiárido frio',
+      Csa: 'Mediterrâneo, verão quente', Csb: 'Mediterrâneo, verão ameno', Csc: 'Mediterrâneo, verão frio',
+      Cwa: 'Subtropical, inverno seco', Cwb: 'Tropical de altitude', Cwc: 'De altitude, verão frio',
+      Cfa: 'Subtropical úmido', Cfb: 'Oceânico', Cfc: 'Oceânico subpolar',
+      Dsa: 'Continental, verão seco e quente', Dsb: 'Continental, verão seco e ameno', Dsc: 'Subártico, verão seco', Dsd: 'Subártico rigoroso, verão seco',
+      Dwa: 'Continental, inverno seco, verão quente', Dwb: 'Continental, inverno seco, verão ameno', Dwc: 'Subártico, inverno seco', Dwd: 'Subártico rigoroso, inverno seco',
+      Dfa: 'Continental úmido, verão quente', Dfb: 'Continental úmido, verão ameno', Dfc: 'Subártico úmido', Dfd: 'Subártico rigoroso',
+      ET: 'Tundra', EF: 'Gelo permanente',
+    },
+    biomas: {
+      florestaTropical: 'Floresta tropical', savana: 'Savana', desertoQuente: 'Deserto quente', desertoFrio: 'Deserto frio', estepe: 'Estepe',
+      mediterraneo: 'Vegetação mediterrânea', florestaSubtropical: 'Floresta subtropical', florestaTemperada: 'Floresta temperada',
+      florestaMista: 'Floresta mista', taiga: 'Taiga', tundra: 'Tundra', gelo: 'Gelo',
+    },
   },
   medidas: {
-    nome: 'Desempenho', previa: 'Prévia', completo: 'Relevo completo',
+    nome: 'Desempenho', previa: 'Prévia', relevo: 'Relevo e rios', completo: 'Planeta completo',
     quadros: 'Quadros por segundo', video: 'Placa de vídeo',
     segundos: (s: number) => `${numero(s, 2)} s`,
   },

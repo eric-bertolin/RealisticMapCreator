@@ -85,7 +85,7 @@ export class Conversor {
   }
 
   /** Lê o planeta do save aberto. `relevo` diz se ele já tinha sido gerado. */
-  deSave(blocos: Blocos): { escolhas: Escolhas; relevo: boolean } | null {
+  deSave(blocos: Blocos): { escolhas: Escolhas; relevo: boolean; formulasAntigas: boolean } | null {
     const planeta = this.#save.sistemas[0]?.planetas[0], d = planeta?.desenho;
     if (!planeta || !d) return null;
     const ler = (ref: RefBloco | null) => {
@@ -95,6 +95,7 @@ export class Conversor {
     };
     return {
       relevo: planeta.historico.length > 0,
+      formulasAntigas: planeta.versaoDosCalculos < VERSAO_DOS_CALCULOS,
       escolhas: {
         semente: planeta.semente, crostaUnica: d.crostaUnica, quantidadeDePlacas: d.quantidadeDePlacas,
         placas: ler(d.placas), giros: d.giros, continentes: ler(d.continentes), agua: d.agua, ilhas: d.ilhas,

@@ -13,7 +13,10 @@ it('salvar e abrir devolve as mesmas escolhas', () => {
   const foto = { altura: new Int16Array(96).fill(-300) };
   const { save, blocos } = new Conversor('g').paraSave(escolhas, foto, nomes);
   const aberto = deArquivo(paraArquivo(save, blocos));
-  expect(new Conversor('g', aberto.save).deSave(aberto.blocos)).toEqual({ escolhas, relevo: true });
+  expect(new Conversor('g', aberto.save).deSave(aberto.blocos)).toEqual({ escolhas, relevo: true, formulasAntigas: false });
+  // Um planeta feito com fórmulas anteriores é reconhecido, para a tela perguntar antes de refazer.
+  aberto.save.sistemas[0]!.planetas[0]!.versaoDosCalculos = 1;
+  expect(new Conversor('g', aberto.save).deSave(aberto.blocos)!.formulasAntigas).toBe(true);
 });
 
 it('um mapa que não mudou continua no mesmo bloco, e o planeta é o mesmo', () => {

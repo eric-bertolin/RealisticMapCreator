@@ -1,11 +1,17 @@
 /** Lista dos cálculos que podem rodar fora da tela principal. */
+import {
+  DIAS_DO_MES, GRADE_DO_CLIMA, aguaDosRios, calcularAr, calcularBase, chuvaDoMes, levar, reduzir, resumirClima, zonasDeFuracao,
+  type ArDoMes, type MesesDoAr, type PedidoDaBase, type ResumoDoClima, type Terreno,
+} from '../nucleo/clima';
+import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { calcularCampos, type Desenho } from '../nucleo/campos';
 import { sortearContinentes } from '../nucleo/continentes';
-import { GRADE_MEDIA, celulaNaGradeMenor, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
+import { GRADE_MEDIA, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
 import { sortearPlacas, type Placas } from '../nucleo/placas';
 import { calcularFace, type PedidoDeFace } from '../nucleo/relevo';
 import { resumir, type ResumoDoRelevo } from '../nucleo/resumo';
 import { calcularRios, trechosDeRio } from '../nucleo/rios';
+import { calcularSuperficie, type PedidoDaSuperficie, type Superficie } from '../nucleo/superficie';
 import type { Tarefa } from '../nucleo/tarefa';
 
 export interface RelevoParaTela {
@@ -13,9 +19,53 @@ export interface RelevoParaTela {
   /** Dois números por ponto, altura e profundidade do lago em metros, com moldura. */
   superficie: Float32Array<ArrayBuffer>;
   rios: Float32Array<ArrayBuffer>;
+  /** Altura da superfície em cada célula, com os lagos cheios, sem moldura. */
+  nivel: Float32Array<ArrayBuffer>;
   /** Altura média na grade média, para a foto do histórico. */
   alturaMedia: Int16Array<ArrayBuffer>;
   resumo: ResumoDoRelevo;
+}
+
+/** Camadas mensais: 12 meses e a média do ano, para cada face. */
+export const CAMADAS_POR_FACE = 13;
+
+export interface ClimaParaTela {
+  n: number;
+  /** Com moldura. Cor (raiz) com vegetação e, no quarto número, o clima. */
+  vida: Uint8Array<ArrayBuffer>;
+  esteril: Uint8Array<ArrayBuffer>;
+  /**
+   * Grade média com moldura, em números de 16 bits: temperatura ao nível do mar,
+   * chuva em mm por mês e zona de furacão. Ordem: face, mês.
+   */
+  mensal: Uint16Array<ArrayBuffer>;
+  /** Na grade do clima, para desenhar linhas e consultar pontos. */
+  temperatura: Float32Array<ArrayBuffer>;
+  chuva: Float32Array<ArrayBuffer>;
+  vento: Float32Array<ArrayBuffer>;
+  corrente: Float32Array<ArrayBuffer>;
+  resumo: ResumoDoClima;
+  /** Para a foto do histórico, na grade média. */
+  foto: { temperaturaMedia: Int16Array<ArrayBuffer>; chuvaAnual: Uint16Array<ArrayBuffer>; clima: Uint8Array<ArrayBuffer> };
+}
+
+export interface PedidoDeRios {
+  semente: string;
+  altura: Float32Array;
+  n: number;
+  /** Sem ele, a chuva é igual em todo o planeta. */
+  clima?: { temperatura: Float32Array; chuva: Float32Array; terreno: Terreno; condicoes: CondicoesDoPlaneta };
+}
+
+export interface PedidoDeTexturas {
+  n: number;
+  faces: Superficie[];
+  ar: MesesDoAr;
+  chuva: Float32Array<ArrayBuffer>;
+  corrente: Float32Array<ArrayBuffer>;
+  terreno: Terreno;
+  nivel: Float32Array;
+  condicoes: CondicoesDoPlaneta;
 }
 
 export const tarefas = {
@@ -36,22 +86,105 @@ export const tarefas = {
   campos: (o: Desenho) => calcularCampos(o),
   face: (o: PedidoDeFace) => calcularFace(o),
 
-  *rios(o: { semente: string; altura: Float32Array; n: number }): Tarefa<RelevoParaTela> {
-    const r = yield* calcularRios(o.altura, o.n);
+  base: (o: PedidoDaBase) => calcularBase(o),
+  *ar(o: { coluna: Float32Array; altura: Float32Array; n: number; chuva: Float32Array | null; condicoes: CondicoesDoPlaneta }): Tarefa<MesesDoAr> {
+    return calcularAr(o.coluna, o.altura, o.n, o.chuva, o.condicoes);
+  },
+  *chuva(o: { mes: ArDoMes; terreno: Terreno; condicoes: CondicoesDoPlaneta }): Tarefa<Float32Array<ArrayBuffer>> {
+    return chuvaDoMes(o.mes, o.terreno, o.condicoes);
+  },
+  superficie: (o: PedidoDaSuperficie) => calcularSuperficie(o),
+  texturas: (o: PedidoDeTexturas) => montarTexturas(o),
+
+  *rios(o: PedidoDeRios): Tarefa<RelevoParaTela> {
+    const c = o.clima;
+    const agua = c && aguaDosRios(c.temperatura, c.chuva, c.terreno.altura, o.n, c.condicoes);
+    const r = yield* calcularRios(o.altura, o.n, agua);
     const altura = comMoldura(r.altura, o.n), lago = comMoldura(r.lago, o.n);
     const superficie = new Float32Array(2 * altura.length);
     for (let k = 0; k < altura.length; k++) { superficie[2 * k] = altura[k]!; superficie[2 * k + 1] = lago[k]!; }
     return {
-      n: o.n, superficie, rios: trechosDeRio(o.semente, o.n, r),
-      alturaMedia: reduzir(r.altura, o.n), resumo: resumir(r, o.n),
+      n: o.n, superficie, rios: trechosDeRio(o.semente, o.n, r), nivel: r.altura.map((h, k) => h + r.lago[k]!),
+      alturaMedia: Int16Array.from(reduzir(r.altura, o.n, GRADE_MEDIA), Math.round), resumo: resumir(r, o.n),
     };
   },
 };
 
-function reduzir(altura: Float32Array, n: number): Int16Array<ArrayBuffer> {
-  const soma = new Float64Array(totalDeCelulas(GRADE_MEDIA)), porCelula = (n / GRADE_MEDIA) ** 2;
-  for (let k = 0; k < altura.length; k++) soma[celulaNaGradeMenor(k, n, GRADE_MEDIA)]! += altura[k]!;
-  return Int16Array.from(soma, (s) => Math.round(s / porCelula));
+/** Reúne as faces e os meses no formato que a placa de vídeo lê. */
+function* montarTexturas(o: PedidoDeTexturas): Tarefa<ClimaParaTela> {
+  const { n, faces, ar, chuva, terreno, condicoes } = o, porFace = n * n;
+  const origem = tabelas.origemComMoldura(n);
+  const vida = new Uint8Array(4 * origem.length), esteril = new Uint8Array(4 * origem.length);
+  for (let q = 0; q < origem.length; q++) {
+    const c = origem[q]!, f = faces[Math.floor(c / porFace)]!, k = c % porFace;
+    for (let e = 0; e < 3; e++) { vida[4 * q + e] = f.vida[3 * k + e]!; esteril[4 * q + e] = f.esteril[3 * k + e]!; }
+    vida[4 * q + 3] = f.clima[k]!;
+    esteril[4 * q + 3] = 255;
+  }
+  yield 0.4;
+
+  const g = GRADE_DO_CLIMA, total = totalDeCelulas(g), media = GRADE_MEDIA, m = media + 2, lado = m * m;
+  const furacao = zonasDeFuracao(ar, terreno.terra);
+  const mensal = new Uint16Array(6 * CAMADAS_POR_FACE * lado * 4);
+  const anual = [new Float32Array(6 * lado), new Float32Array(6 * lado), new Float32Array(6 * lado)];
+  const gravar = (mes: number, parte: number, campo: Float32Array) => {
+    for (let face = 0; face < 6; face++)
+      for (let k = 0, s = 4 * (face * CAMADAS_POR_FACE + mes) * lado + parte; k < lado; k++, s += 4)
+        mensal[s] = meio(campo[face * lado + k]!);
+  };
+  for (let mes = 0; mes < 12; mes++) {
+    const a = mes * total, b = a + total;
+    [ar.temperatura.subarray(a, b), chuva.subarray(a, b).map((v) => Math.max(0, v) * DIAS_DO_MES), Float32Array.from(furacao.subarray(a, b))]
+      .forEach((campo, parte) => {
+        const pronto = comMoldura(levar(campo, g, media), media), ano = anual[parte]!;
+        for (let k = 0; k < pronto.length; k++) ano[k]! += pronto[k]! / 12;
+        gravar(mes, parte, pronto);
+      });
+    yield 0.4 + (0.5 * (mes + 1)) / 12;
+  }
+  anual.forEach((campo, parte) => gravar(12, parte, campo));
+
+  const clima = new Uint8Array(6 * porFace);
+  faces.forEach((f, face) => clima.set(f.clima, face * porFace));
+  const somar = (campo: Float32Array) => {
+    const s = new Float32Array(total);
+    for (let k = 0; k < campo.length; k++) s[k % total]! += campo[k]!;
+    return levar(s, g, media);
+  };
+  const t = somar(ar.temperatura), p = somar(chuva), nivel = reduzir(o.nivel.map((h) => Math.max(0, h)), n, media);
+  const porMetro = (CLIMA.quedaPorKm * condicoes.gravidade) / 1000;
+  return {
+    n, vida, esteril, mensal, temperatura: ar.temperatura, chuva, vento: ar.vento, corrente: o.corrente,
+    resumo: resumirClima(ar.temperatura, chuva, terreno, clima, n, condicoes),
+    foto: {
+      temperaturaMedia: Int16Array.from(t, (v, k) => Math.round(10 * (v / 12 - porMetro * nivel[k]!))),
+      chuvaAnual: Uint16Array.from(p, (v) => Math.min(65535, Math.round(Math.max(0, v) * DIAS_DO_MES))),
+      clima: climaMaisComum(clima, n),
+    },
+  };
+}
+
+/** Para a foto: o clima que ocupa mais pontos de cada célula da grade média. */
+function climaMaisComum(clima: Uint8Array, n: number): Uint8Array<ArrayBuffer> {
+  const razao = n / GRADE_MEDIA, saida = new Uint8Array(totalDeCelulas(GRADE_MEDIA));
+  for (let k = 0; k < saida.length; k++) {
+    const face = Math.floor(k / GRADE_MEDIA ** 2), resto = k - face * GRADE_MEDIA ** 2;
+    const contagem = new Uint16Array(31);
+    for (let b = 0; b < razao; b++)
+      for (let a = 0; a < razao; a++)
+        contagem[clima[face * n * n + (Math.floor(resto / GRADE_MEDIA) * razao + b) * n + (resto % GRADE_MEDIA) * razao + a]!]!++;
+    saida[k] = contagem.indexOf(Math.max(...contagem));
+  }
+  return saida;
+}
+
+const numero = new Float32Array(1), bits = new Uint32Array(numero.buffer);
+/** Número de 16 bits com vírgula, o formato leve que a placa de vídeo mistura sem perder a suavidade. */
+function meio(valor: number): number {
+  numero[0] = valor;
+  const x = bits[0]!, sinal = (x >>> 16) & 0x8000, e = ((x >>> 23) & 255) - 112;
+  if (e <= 0) return sinal;
+  return e >= 31 ? sinal | 0x7bff : sinal | (e << 10) | ((x >>> 13) & 0x3ff);
 }
 
 export type Tarefas = typeof tarefas;
