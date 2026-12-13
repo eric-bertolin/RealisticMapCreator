@@ -49,13 +49,13 @@ export async function gerarPlaneta(
   };
   const tabelas = buscarTabelas();
   tabelas.catch(() => {}); // o erro aparece onde o resultado é esperado
-  const { semente, ilhas } = desenho;
-  const campos = await equipe.principal.executar('campos', desenho, { sinal });
+  const { semente, ilhas } = desenho, { raio, gravidade } = condicoes;
+  const campos = await equipe.principal.executar('campos', { ...desenho, raio, gravidade }, { sinal });
 
   const formas = async (n: number, aviso?: (valor: number) => void): Promise<Float32Array> => {
     const avancos = new Float64Array(6), altura = new Float32Array(6 * n * n);
     await Promise.all(FACES.map(async (face) => {
-      altura.set(await equipe.proximo().executar('face', { semente, ilhas, ...campos, n, face }, {
+      altura.set(await equipe.proximo().executar('face', { semente, ilhas, ...campos, n, face, raio, gravidade }, {
         sinal, aoProgredir: (v) => { avancos[face] = v; aviso?.(avancos.reduce((a, b) => a + b, 0) / 6); },
       }), face * n * n);
     }));
@@ -79,11 +79,13 @@ export async function gerarPlaneta(
     };
     const fazerAr = (chuva: Float32Array | null) => equipe.principal.executar('ar', { coluna, altura, n, chuva, condicoes }, { sinal });
     const ar = await fazerAr(await chover(await fazerAr(null)));
-    return { ar, corrente, terreno, chuva: await chover(ar) };
+    // Sem água líquida por causa do calor, não há chuva, rios nem lagos.
+    const seco = await equipe.principal.executar('agua', { temperatura: ar.temperatura, terreno, condicoes }, { sinal }) === 'vapor';
+    return { ar, corrente, terreno, chuva: seco ? new Float32Array(12 * terreno.terra.length) : await chover(ar) };
   };
 
   const previa = formas(GRADE_MEDIA).then(async (altura) => {
-    const r = await equipe.proximo().executar('rios', { semente, altura, n: GRADE_MEDIA }, { sinal });
+    const r = await equipe.proximo().executar('rios', { semente, altura, n: GRADE_MEDIA, raio }, { sinal });
     aoTerPrevia(r);
     return r;
   });
@@ -93,7 +95,7 @@ export async function gerarPlaneta(
   ]);
   const n = GRADE_FINA, { temperatura } = c.ar;
   const relevo = await equipe.principal.executar('rios',
-    { semente, altura, n, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes } },
+    { semente, altura, n, raio, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes } },
     { sinal, aoProgredir: (v) => avisar('rios', v) });
   avisar('rios', 1);
   aoTerRelevo(relevo);

@@ -11,6 +11,7 @@ const projecao = /* glsl */ `
   uniform highp sampler2DArray altura; // uma camada por face: altura e profundidade do lago em metros, com moldura de 1 célula
   uniform float celulas;      // células por lado da face
   uniform float relevo;       // exagero ÷ raio do planeta em metros; 0 durante o desenho
+  uniform bool seco;          // sem mares: o fundo aparece
   ${eixosDasFaces}
 
   vec3 direcao(int face, vec2 p) {
@@ -22,7 +23,7 @@ const projecao = /* glsl */ `
   }
   vec3 superficie(int face, vec2 p) {
     vec2 d = dadosEm(face, p);
-    return direcao(face, p) * (1.0 + max(d.r + d.g, 0.0) * relevo);
+    return direcao(face, p) * (1.0 + max(d.r + d.g, seco ? -20000.0 : 0.0) * relevo);
   }
 `;
 
@@ -37,6 +38,18 @@ export const verticeDoGlobo = /* glsl */ `
     vMundo = mundo.xyz;
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
+`;
+
+const ruido = /* glsl */ `
+  float sorte(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float ruido(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(sorte(i), sorte(i + vec3(1, 0, 0)), f.x), mix(sorte(i + vec3(0, 1, 0)), sorte(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(sorte(i + vec3(0, 0, 1)), sorte(i + vec3(1, 0, 1)), f.x), mix(sorte(i + vec3(0, 1, 1)), sorte(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  float nuvemDeRuido(vec3 p) { return 0.55 * ruido(p) + 0.3 * ruido(p * 2.1) + 0.15 * ruido(p * 4.3); }
 `;
 
 const meses = /* glsl */ `
@@ -60,7 +73,8 @@ const localizacao = /* glsl */ `
 
 /**
  * Cor de um ponto do planeta, igual no globo e no mapa plano. Tem versões:
- * DESENHANDO mostra o desenho em vez do relevo, COM_PLACAS acrescenta as
+ * DESENHANDO mostra o desenho em vez do relevo, PREVIA mostra só a temperatura
+ * estimada, antes de haver continentes, COM_PLACAS acrescenta as
  * placas e COM_CLIMA usa os dados do clima. Assim, o vídeo só faz as contas do
  * que aparece.
  */
@@ -72,6 +86,12 @@ const pintura = /* glsl */ `
   uniform bool luzTotal;
   uniform vec4 pincel;            // direção e raio em radianos; raio 0 esconde
   uniform vec4 marca;             // ponto consultado; o quarto número diz se aparece
+  uniform float queda;            // °C a menos por metro de altitude
+  #ifdef PREVIA
+    uniform float faixas[12];     // °C, do polo sul ao norte ou, com a face travada, da noite ao dia
+    uniform bool porDia;
+    ${ruido}
+  #endif
 
   #ifdef COM_CLIMA
     const float CLAREZA = 0.64;   // a neve ao sol chega perto do branco sem perder o relevo
@@ -150,6 +170,16 @@ const pintura = /* glsl */ `
       float costa = max(fwidth(terraDesenhada), 0.02);
       cor = mix(cor, mix(vec3(0.10, 0.33, 0.09), cor, 0.18), smoothstep(0.5 - costa, 0.5 + costa, terraDesenhada));
       cor *= 0.75;
+    #elif defined(PREVIA)
+      float x = clamp((asin(clamp(porDia ? local.x : local.y, -1.0, 1.0)) / 3.1415927 + 0.5) * 12.0 - 0.5, 0.0, 10.999);
+      float manchas = nuvemDeRuido(local * 5.0);
+      float graus = mix(faixas[int(x)], faixas[int(x) + 1], fract(x)) + 8.0 * (manchas - 0.5);
+      float gelo = smoothstep(-1.0, -4.0, graus);
+      if (seco) cor = mix(vec3(0.34, 0.21, 0.12), vec3(0.15, 0.10, 0.07), smoothstep(0.3, 0.7, manchas));
+      else {
+        cor = mix(mix(vec3(0.010, 0.060, 0.130), vec3(0.020, 0.110, 0.180), manchas), vec3(0.50, 0.57, 0.63), gelo);
+        agua = 1.0 - gelo;
+      }
     #else
       vec2 dados = dadosEm(face, p);
       float h = dados.r, d = 0.5 / celulas;
@@ -161,9 +191,14 @@ const pintura = /* glsl */ `
       normal = normalize(mix(local, normalize(cross(tu, tv)), terra));
       agua = max(1.0 - terra, lago);
       vec3 corDaAgua = mix(corDoMar(h), vec3(0.03, 0.15, 0.24), lago);
+      if (seco) {
+        // Fundo do mar sem água: rocha escura, mais clara nas partes rasas.
+        normal = normalize(cross(tu, tv));
+        corDaAgua = mix(vec3(0.25, 0.18, 0.12), vec3(0.09, 0.07, 0.06), smoothstep(-200.0, -5000.0, h));
+      }
       #ifdef COM_CLIMA
         vec3 tempo = mix(doMes(face, p, mes.x), doMes(face, p, mes.y), mes.z);
-        float noChao = tempo.r - 0.0065 * max(h + dados.g, 0.0);
+        float noChao = tempo.r - queda * max(h + dados.g, 0.0);
         vec3 lugar = vec3((p * celulas + 1.0) / (celulas + 2.0), float(face));
         if (camada == 1) cor = mix(corDaAltura(h), corDaAgua, agua);
         else if (camada == 2) cor = daPaleta(0.0, noChao / 100.0 + 0.5);
@@ -179,7 +214,7 @@ const pintura = /* glsl */ `
           float neve = smoothstep(0.5, -5.0, noChao) * smoothstep(0.3, 2.0, doMes(face, p, 12.0).g);
           cor = mix(cor, vec3(0.74, 0.80, 0.87) * CLAREZA, 0.92 * neve);
           cor = mix(cor, corDaAgua, agua);
-          float gelo = smoothstep(-2.0, -7.0, noChao) * agua;
+          float gelo = seco ? 0.0 : smoothstep(-2.0, -7.0, noChao) * agua;
           cor = mix(cor, vec3(0.62, 0.71, 0.79) * CLAREZA, 0.9 * gelo);
           agua *= 1.0 - gelo;
           if (camada == 4 || camada == 5) cor = mix(cor, vec3(dot(cor, vec3(0.3, 0.6, 0.1))), 0.55) * 0.55;
@@ -193,6 +228,7 @@ const pintura = /* glsl */ `
       #else
         cor = mix(corDaAltura(h), corDaAgua, agua);
       #endif
+      if (seco) agua = 0.0;
       #ifdef COM_PLACAS
         cor = mix(cor, corDaPlaca(placa) * 0.5, 0.22);
       #endif
@@ -225,7 +261,9 @@ const pintura = /* glsl */ `
 export const fragmentoDoGlobo = /* glsl */ `
   ${pintura}
   uniform int faceAtual;
-  uniform vec3 sol;
+  uniform vec3 sol, corDaLuz;
+  uniform vec4 ceu;               // cor e força do véu do ar
+  uniform float aurora;
   uniform mat4 modelMatrix;
   varying vec2 vFace;
   varying vec3 vMundo;
@@ -240,7 +278,7 @@ export const fragmentoDoGlobo = /* glsl */ `
     float dia = luzTotal ? 1.0 : smoothstep(-0.12, 0.2, dot(centro, sol));
     float luz = max(dot(normal, sol), 0.0) * dia;
     if (luzTotal) luz = 0.25 + 0.75 * luz;
-    vec3 saida = cor * (vec3(0.012, 0.016, 0.028) + 1.9 * luz * vec3(1.0, 0.97, 0.92));
+    vec3 saida = cor * (vec3(0.012, 0.016, 0.028) + 1.9 * luz * vec3(1.0, 0.97, 0.92) * corDaLuz);
     #ifdef COM_CLIMA
       // Camadas com legenda precisam da cor certa: a luz só sugere o relevo.
       if (camada == 2 || camada == 3 || camada == 6 || camada == 7) saida = cor * (0.45 + 0.6 * luz);
@@ -248,14 +286,20 @@ export const fragmentoDoGlobo = /* glsl */ `
 
     if (!luzTotal) {
       float brilho = pow(max(dot(normal, normalize(sol + olho)), 0.0), 220.0);
-      saida += agua * dia * brilho * 0.16 * vec3(1.0, 0.93, 0.82);
+      saida += agua * dia * brilho * 0.16 * vec3(1.0, 0.93, 0.82) * corDaLuz;
+      // Auroras em um anel em volta dos polos, só no lado escuro.
+      vec3 aqui = direcao(faceAtual, vFace);
+      float lon = atan(aqui.z, aqui.x), onda = 0.025 * sin(lon * 7.0 + 2.0 * sin(lon * 3.0));
+      float anel = (abs(asin(clamp(aqui.y, -1.0, 1.0))) - 1.16 - onda) / 0.045;
+      float noite = 1.0 - smoothstep(-0.3, 0.0, dot(centro, sol));
+      saida += aurora * noite * exp(-anel * anel) * (0.7 + 0.3 * sin(lon * 60.0 + 9.0 * sin(lon * 5.0))) * vec3(0.04, 0.42, 0.18);
     }
-    // Véu azulado da atmosfera, mais forte na borda do disco.
+    // Véu da atmosfera, mais forte na borda do disco.
     float borda = pow(1.0 - max(dot(centro, olho), 0.0), 3.0);
     #ifdef DESENHANDO
       borda *= 0.5;
     #endif
-    saida += (luzTotal ? 0.3 : 0.55) * borda * dia * vec3(0.16, 0.40, 0.85);
+    saida += (luzTotal ? 0.3 : 0.55) * borda * dia * ceu.rgb * ceu.a;
 
     gl_FragColor = vec4(saida, 1.0);
     #include <colorspace_fragment>
@@ -312,6 +356,7 @@ export const verticeDaFita = /* glsl */ `
   ${localizacao}
   ${meses}
   uniform bool plano, congela;   // congela: some onde o mês é frio, para os rios
+  uniform float queda;
   attribute vec4 inicio, fim;     // direção e altura em metros
   attribute float largura;        // pixels
   attribute float tom;            // mistura entre as duas cores
@@ -333,7 +378,7 @@ export const verticeDaFita = /* glsl */ `
       vec3 d = normalize(inicio.xyz + fim.xyz);
       int face = faceDe(d);
       vec2 p = lugarNaFace(face, d);
-      float noChao = mix(doMes(face, p, mes.x).r, doMes(face, p, mes.y).r, mes.z) - 0.0065 * max(inicio.w, 0.0);
+      float noChao = mix(doMes(face, p, mes.x).r, doMes(face, p, mes.y).r, mes.z) - queda * max(inicio.w, 0.0);
       vForca *= smoothstep(-6.0, 0.0, noChao);
     }
     if (plano) {
@@ -387,6 +432,7 @@ export const verticeDoHalo = /* glsl */ `
 /** Brilho da atmosfera fora do disco, pela distância entre o olhar e o planeta. */
 export const fragmentoDoHalo = /* glsl */ `
   uniform vec3 sol;
+  uniform vec4 ceu;
   uniform float raio;
   varying vec3 vMundo;
   void main() {
@@ -394,8 +440,47 @@ export const fragmentoDoHalo = /* glsl */ `
     vec3 perto = cameraPosition - dot(cameraPosition, olhar) * olhar;
     float altura = clamp((length(perto) - 1.0) / (raio - 1.0), 0.0, 1.0);
     float dia = smoothstep(-0.35, 0.5, dot(normalize(perto), sol));
-    float forca = pow(1.0 - altura, 3.0) * dia * 0.75;
-    gl_FragColor = vec4(vec3(0.20, 0.47, 1.0) * forca, forca);
+    float forca = pow(1.0 - altura, 3.0) * dia * 0.75 * ceu.a;
+    gl_FragColor = vec4(ceu.rgb * 1.18 * forca, forca);
+    #include <colorspace_fragment>
+  }
+`;
+
+export const verticeDaEstrela = /* glsl */ `
+  varying vec3 vLocal, vMundo;
+  void main() {
+    vLocal = normalize(position);
+    vec4 mundo = modelMatrix * vec4(position, 1.0);
+    vMundo = mundo.xyz;
+    gl_Position = projectionMatrix * viewMatrix * mundo;
+  }
+`;
+
+/** Disco mais claro no centro e mais escuro e avermelhado na borda, com a textura de bolhas de gás. */
+export const fragmentoDaEstrela = /* glsl */ `
+  uniform vec3 cor;
+  varying vec3 vLocal, vMundo;
+  ${ruido}
+  void main() {
+    float frente = max(dot(normalize(vMundo), normalize(cameraPosition - vMundo)), 0.0);
+    float bolhas = 0.6 * ruido(vLocal * 34.0) + 0.4 * ruido(vLocal * 15.0), manchas = nuvemDeRuido(vLocal * 5.0);
+    vec3 c = pow(cor, vec3(1.6)) * (0.34 + 0.64 * pow(frente, 0.55)) * (0.66 + 0.45 * bolhas + 0.25 * manchas);
+    c *= mix(vec3(1.0, 0.80, 0.62), vec3(1.0), smoothstep(0.0, 0.7, frente));
+    gl_FragColor = vec4(mix(c, vec3(1.0), 0.10 * frente * frente), 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+export const fragmentoDaCoroa = /* glsl */ `
+  uniform vec3 cor;
+  uniform float raio, alcance;    // da estrela e da coroa
+  varying vec3 vMundo;
+  void main() {
+    vec3 olhar = normalize(vMundo - cameraPosition);
+    float perto = length(cameraPosition - dot(cameraPosition, olhar) * olhar);
+    float longe = clamp((perto - raio) / (alcance - raio), 0.0, 1.0);
+    float forca = 0.75 * pow(1.0 - longe, 5.0) + 0.10 * pow(1.0 - longe, 2.0);
+    gl_FragColor = vec4(cor * forca, forca);
     #include <colorspace_fragment>
   }
 `;

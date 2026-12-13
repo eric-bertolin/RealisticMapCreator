@@ -26,6 +26,9 @@ export interface Desenho {
   ilhas: boolean;
   /** Células por lado da grade do desenho. */
   n: number;
+  /** Em relação à Terra. Sem eles, vale 1. */
+  raio?: number;
+  gravidade?: number;
 }
 
 /** Campos com moldura, lidos pelo relevo fino. Distâncias em km; intensidades de 0 a 1. */
@@ -78,11 +81,11 @@ interface Trecho {
 const FORCAS = ['sobe', 'desce', 'colide', 'largo', 'abre'] as const;
 
 export function* calcularCampos(o: Desenho): Tarefa<ResultadoDosCampos> {
-  const { n } = o, total = totalDeCelulas(n);
+  const { n } = o, total = totalDeCelulas(n), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
   const d = tabelas.direcoes(n), viz = tabelas.vizinhas(n);
   const vazio = () => new Float32Array(total);
 
-  const costa = distanciaDaCosta(o.continentes, n);
+  const costa = distanciaDaCosta(o.continentes, n, raioKm);
   yield 0.2;
 
   const campos = {
@@ -100,8 +103,8 @@ export function* calcularCampos(o: Desenho): Tarefa<ResultadoDosCampos> {
     const trechos = acharTrechos(placas, o.giros, terra, n);
     yield 0.4;
 
-    const { origem, distancia } = maisProximo(trechos, placas, n, () => true);
-    const dorsais = maisProximo(trechos, placas, n, (t) =>
+    const { origem, distancia } = maisProximo(trechos, placas, n, raioKm, () => true);
+    const dorsais = maisProximo(trechos, placas, n, raioKm, (t) =>
       -t.fecha > MAR.aberturaMinima && Math.min(t.minha, t.dela) < 0.5);
     for (let k = 0; k < total; k++) {
       const t = dorsais.origem[k]!;
@@ -170,7 +173,7 @@ export function* calcularCampos(o: Desenho): Tarefa<ResultadoDosCampos> {
   };
 }
 
-function distanciaDaCosta(continentes: Continentes, n: number): Float32Array<ArrayBuffer> {
+function distanciaDaCosta(continentes: Continentes, n: number, raioKm: number): Float32Array<ArrayBuffer> {
   const viz = tabelas.vizinhas(n), d = tabelas.direcoes(n);
   const fontes: { celula: number; lugar: Vetor }[] = [];
   for (let k = 0; k < continentes.length; k++)
@@ -178,7 +181,7 @@ function distanciaDaCosta(continentes: Continentes, n: number): Float32Array<Arr
       const o = viz[4 * k + v]!;
       if (continentes[o] !== continentes[k]) fontes.push({ celula: k, lugar: meio(d, k, o) });
     }
-  const { distancia } = maisProximo(fontes, continentes, n, () => true);
+  const { distancia } = maisProximo(fontes, continentes, n, raioKm, () => true);
   return distancia.map((x, k) => (continentes[k] ? x : -x));
 }
 
@@ -190,7 +193,7 @@ const meio = (d: Float32Array, a: number, b: number): Vetor =>
  * por células com o mesmo valor em `regiao`.
  */
 function maisProximo<F extends { celula: number; lugar: Vetor }>(
-  fontes: readonly F[], regiao: ArrayLike<number>, n: number, serve: (f: F) => boolean,
+  fontes: readonly F[], regiao: ArrayLike<number>, n: number, raioKm: number, serve: (f: F) => boolean,
 ): { origem: Int32Array; distancia: Float32Array<ArrayBuffer> } {
   const d = tabelas.direcoes(n), viz = tabelas.vizinhas(n), total = totalDeCelulas(n);
   const origem = new Int32Array(total).fill(-1);
@@ -220,7 +223,7 @@ function maisProximo<F extends { celula: number; lugar: Vetor }>(
   return {
     origem,
     distancia: Float32Array.from(corda, (e) =>
-      e === Infinity ? 20_000 : 2 * Math.asin(Math.min(1, Math.sqrt(e) / 2)) * RAIO_DA_TERRA_KM),
+      e === Infinity ? 20_000 : 2 * Math.asin(Math.min(1, Math.sqrt(e) / 2)) * raioKm),
   };
 }
 
@@ -282,18 +285,18 @@ const sortearLugar = (s: { entre(a: number, b: number): number }): Vetor => {
 function pontosQuentes(o: Desenho, placas: Placas, costa: Float32Array): Marcos {
   const s = criarSorteio(o.semente, 'relevo/pontosQuentes');
   const marcos: number[] = [];
-  const quantos = s.inteiro(6, 12);
+  const quantos = s.inteiro(6, 12), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
   for (let i = 0; i < quantos; i++) {
     const fonte = sortearLugar(s), forca = s.entre(0.6, 1);
     const tremor = criarSorteio(o.semente, `relevo/pontoQuente/${i}`);
     const placa = placas[celulaDaDirecao(o.n, ...fonte)]!, giro = o.giros[placa]!;
-    const eixo = unitario(giro), ritmo = radianosPorMa(giro);
+    const eixo = unitario(giro), ritmo = radianosPorMa(giro) / (o.raio ?? 1);
     let anterior: Vetor | null = null;
     for (let idade = 0; idade <= 60; idade += 2) {
       const p = girar(fonte, eixo, ritmo * idade);
       const celula = celulaDaDirecao(o.n, ...p);
       if (placas[celula] !== placa) break;
-      if (anterior && arco(anterior, p) * RAIO_DA_TERRA_KM < 130) continue;
+      if (anterior && arco(anterior, p) * raioKm < 130) continue;
       anterior = p;
       const lugar = unitario(soma(p, sortearLugar(tremor), 0.006));
       const raio = tremor.entre(70, 130) * forca;

@@ -1,3 +1,6 @@
+import { SOL, type Estrela } from '../nucleo/estrela';
+import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
+
 /**
  * Formato dos dados salvos. 1 save = 1 galáxia.
  *
@@ -9,7 +12,7 @@
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 2;
+export const VERSAO_DO_FORMATO = 3;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -32,6 +35,8 @@ export interface Save {
 export interface Sistema {
   id: string;
   nome: string;
+  /** `criada`: o usuário confirmou a estrela. Antes disso, é só a prévia. */
+  estrela: Estrela & { criada: boolean };
   planetas: Planeta[];
 }
 
@@ -40,6 +45,8 @@ export interface Planeta {
   nome: string;
   semente: string;
   versaoDosCalculos: number;
+  /** Tamanho, órbita e ar. `criado`: o usuário confirmou essas escolhas. */
+  corpo: Corpo & { criado: boolean };
   /** Momento mostrado na tela, em milhões de anos desde o desenho dos continentes. */
   momentoMa: number;
   /** Fotos em ordem de tempo. A primeira é o momento do desenho (0). */
@@ -138,6 +145,14 @@ export function migrar(lido: unknown): Save {
   if (save.versaoDoFormato! < 2) {
     for (const s of save.sistemas) for (const p of s.planetas) p.desenho = null;
     save.versaoDoFormato = 2;
+  }
+  // Até a versão 2, todo planeta era a Terra em volta do Sol.
+  if (save.versaoDoFormato! < 3) {
+    for (const s of save.sistemas) {
+      s.estrela = { ...SOL, criada: true };
+      for (const p of s.planetas) p.corpo = { ...TERRA_DE_HOJE, criado: true };
+    }
+    save.versaoDoFormato = 3;
   }
   return save as Save;
 }

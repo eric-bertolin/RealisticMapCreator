@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
   import { BIOMA_DO_CLIMA, CLIMAS, type Bioma, type SiglaDoClima } from '../nucleo/climas';
-  import { TERRA } from '../nucleo/constantes';
   import { prepararConsulta } from '../nucleo/consulta';
   import type { Vetor } from '../nucleo/grade';
   import { textos } from '../textos';
@@ -23,7 +22,7 @@
   let lugar = $state.raw<Vetor | null>(null);
 
   const clima = $derived(sessao.relevoAtual ? sessao.clima : null);
-  const consultar = $derived(clima && sessao.relevo ? prepararConsulta({ ...clima, nivel: sessao.relevo.nivel }, TERRA) : null);
+  const consultar = $derived(clima && sessao.relevo ? prepararConsulta({ ...clima, nivel: sessao.relevo.nivel }, sessao.condicoes) : null);
   const ponto = $derived(lugar && consultar ? consultar(lugar) : null);
   const sigla = $derived((ponto && CLIMAS[ponto.clima]) || null);
   const media = (v: number[]) => v.reduce((a, b) => a + b, 0) / 12;
@@ -41,7 +40,7 @@
   const ordenar = (l: { cor: string; nome: string; parte: number }[]) => l.sort((a, b) => b.parte - a.parte);
 
   $effect(() => { globo.camada = camada; });
-  $effect(() => { globo.mes = FIXAS.includes(camada) ? MEDIA_DO_ANO : mes; });
+  $effect(() => { globo.mes = FIXAS.includes(camada) || sessao.mundo.travada ? MEDIA_DO_ANO : mes; });
   $effect(() => { globo.comVida = vida; });
   $effect(() => { globo.marca = ponto ? lugar : null; });
   $effect(() => {
@@ -66,11 +65,14 @@
     {/each}
   </fieldset>
   <p class="ajuda">{t.explicacao[camada]}</p>
+  {#if clima.resumo.agua !== 'liquida'}<p class="aviso" data-aviso={clima.resumo.agua}>{t[clima.resumo.agua]}</p>{/if}
+  {#if sessao.incertezas.length}<p class="aviso"><strong>{t.incerto}.</strong> {textos.mundo.incertoAjuda} {sessao.incertezas.map((x) => textos.mundo.incertezas[x]).join(', ')}.</p>{/if}
+  {#if sessao.mundo.travada}<p class="ajuda">{t.travada}</p>{/if}
   {#if camada === 'natural'}
     <label class="marca"><input type="checkbox" bind:checked={vida} />{t.vida}</label>
   {/if}
 
-  {#if !FIXAS.includes(camada)}
+  {#if !FIXAS.includes(camada) && !sessao.mundo.travada}
     <label for="mes">{t.mes} <output data-mes={mes}>{mes === MEDIA_DO_ANO ? t.media : t.meses[mes]}</output></label>
     <input id="mes" type="range" min="0" max="11" value={mes === MEDIA_DO_ANO ? 0 : mes}
       oninput={(e) => { passando = false; mes = Number(e.currentTarget.value); }} />
@@ -78,6 +80,7 @@
       <button type="button" onclick={() => { passando = !passando; if (passando && mes === MEDIA_DO_ANO) mes = 0; }}>{passando ? t.parar : t.passar}</button>
       <button type="button" aria-pressed={mes === MEDIA_DO_ANO} onclick={() => { passando = false; mes = MEDIA_DO_ANO; }}>{t.media}</button>
     </div>
+    {#if sessao.mundo.ano !== 1}<p class="ajuda">{t.mesDoAno(textos.mundo.duracao((sessao.mundo.ano * 8766) / 12))}</p>{/if}
   {/if}
 
   {#if camada === 'temperatura' || camada === 'chuva'}

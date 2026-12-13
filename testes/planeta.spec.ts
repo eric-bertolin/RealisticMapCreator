@@ -4,6 +4,8 @@ const medida = (page: Page, nome: string) => page.locator(`[data-medida="${nome}
 const numero = async (page: Page, nome: string) =>
   Number((await medida(page, nome).innerText()).replace(' s', '').replace(',', '.'));
 const botao = (page: Page, nome: string) => page.getByRole('button', { name: nome });
+/** Etapa no alto do painel. O nome inclui o número ou o "pronta". */
+const aba = (page: Page, nome: string) => page.locator('nav button', { hasText: nome });
 const placas = (page: Page) => page.locator('[data-placas]').getAttribute('data-placas').then(Number);
 const mar = (page: Page) => page.locator('[data-mar]').getAttribute('data-mar').then(Number);
 const salvo = (page: Page) => expect(page.locator('[data-salvamento="salvo"]')).toBeVisible();
@@ -26,10 +28,10 @@ const circulo = (raio: number, voltas = 1): [number, number][] =>
 async function sortearTudo(page: Page) {
   await botao(page, 'Sortear placas').click();
   await expect.poll(() => placas(page)).toBeGreaterThan(5);
-  await botao(page, 'Continentes').click();
+  await aba(page, 'Continentes').click();
   await botao(page, 'Sortear terras').click();
   await expect.poll(() => mar(page)).toBeLessThan(0.8);
-  await botao(page, 'Relevo').click();
+  await aba(page, 'Relevo').click();
 }
 const gerado = (page: Page) =>
   expect(medida(page, 'completo')).not.toHaveText('–', { timeout: 30_000 });
@@ -38,14 +40,15 @@ test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => { throw e; });
   page.on('console', (m) => { if (m.type() === 'error') throw new Error(m.text()); });
   await page.goto('./');
+  await aba(page, 'Placas').click();
 });
 
 test('nada é gerado sem pedir', async ({ page }) => {
   await page.waitForTimeout(500);
   expect(await placas(page)).toBe(0);
-  await botao(page, 'Continentes').click();
+  await aba(page, 'Continentes').click();
   expect(await mar(page)).toBe(1);
-  await botao(page, 'Relevo').click();
+  await aba(page, 'Relevo').click();
   await expect(botao(page, 'Gerar planeta')).toBeDisabled();
 });
 
@@ -77,7 +80,7 @@ test('desenha placas com o lápis, edita o movimento, junta e desfaz', async ({ 
 
 test('pinta e apaga continentes, e avisa quando a água não combina', async ({ page }) => {
   await page.getByRole('radio', { name: 'Crosta única', exact: true }).check();
-  await botao(page, 'Continentes').click();
+  await aba(page, 'Continentes').click();
   await arrastar(page, [[-150, -100], [150, 100]]);
   await expect.poll(() => mar(page)).toBeLessThan(0.99);
   const comTerra = await mar(page);
@@ -93,7 +96,7 @@ test('pinta e apaga continentes, e avisa quando a água não combina', async ({ 
   await expect(page.locator('[data-aviso="agua"]')).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('continentes.png') });
 
-  await botao(page, 'Relevo').click();
+  await aba(page, 'Relevo').click();
   await botao(page, 'Gerar planeta').click();
   await gerado(page);
   await page.screenshot({ path: test.info().outputPath('crostaUnica.png') });
@@ -157,6 +160,7 @@ test('salva sozinho, reabre igual e começa outro sem perder o desfazer', async 
 
   await botao(page, 'Novo planeta').click();
   await botao(page, 'Começar novo').click();
+  await aba(page, 'Placas').click();
   await expect.poll(() => placas(page)).toBe(0);
   await botao(page, 'Desfazer').click();
   await expect.poll(() => placas(page)).toBeGreaterThan(5);
@@ -176,9 +180,9 @@ test('cancelar interrompe, e mudar o desenho pede um relevo novo', async ({ page
 
 test('mostra as camadas do clima no globo e no mapa, e o clima do lugar clicado', async ({ page }, info) => {
   await sortearTudo(page);
-  await botao(page, 'Clima').click();
+  await aba(page, 'Clima').click();
   await expect(page.getByText('Gere o planeta na etapa Relevo')).toBeVisible();
-  await botao(page, 'Relevo').click();
+  await aba(page, 'Relevo').click();
   await botao(page, 'Gerar planeta').click();
   await gerado(page);
   await botao(page, 'Ver clima e biomas').click();
@@ -226,4 +230,117 @@ test('mostra as camadas do clima no globo e no mapa, e o clima do lugar clicado'
   const comVida = await imagem();
   await page.getByText('Vegetação que o clima permite').click();
   expect(await imagem()).not.toBe(comVida);
+});
+
+const nivel = (page: Page, nome: string) => page.locator(`[data-parecer="${nome}"]`).getAttribute('data-nivel');
+const media = (page: Page) => page.locator('[data-media]').getAttribute('data-media').then(Number);
+/** Leva um controle a uma posição de 0 a 1000. */
+const levar = (page: Page, id: string, posicao: number) => page.locator(`#${id}`).fill(String(posicao));
+
+test('cria uma estrela e um planeta earthlike do zero', async ({ page }, info) => {
+  await aba(page, 'Estrela').click();
+  expect(await nivel(page, 'estrela')).toBe('bom'); // começa pelo Sol
+  await page.screenshot({ path: info.outputPath('sol.png') });
+  await levar(page, 'massa', 900);
+  await expect.poll(() => nivel(page, 'estrela')).toBe('grave');
+  await page.screenshot({ path: info.outputPath('estrela-azul.png') });
+  await page.getByLabel('Só earthlike').check();
+  await expect.poll(() => nivel(page, 'estrela')).not.toBe('grave');
+  for (let i = 0; i < 4; i++) {
+    await botao(page, 'Sortear estrela').click();
+    expect(await nivel(page, 'estrela')).not.toBe('grave');
+  }
+  await levar(page, 'massa', 600);
+  await botao(page, 'Criar estrela').click();
+
+  await expect(botao(page, 'Criar planeta')).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await botao(page, 'Sortear planeta').click();
+    await expect(botao(page, 'Ajustar o CO₂')).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(300);
+    expect(await nivel(page, 'vida')).not.toBe('grave');
+  }
+  await page.screenshot({ path: info.outputPath('planeta-earthlike.png') });
+  const estimada = await media(page);
+  await botao(page, 'Criar planeta').click();
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await botao(page, 'Ver clima e biomas').click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('earthlike.png') });
+  await aba(page, 'Planeta').click();
+  expect(Math.abs(await media(page) - estimada)).toBeLessThan(6); // o clima completo confirma a estimativa
+  expect(await nivel(page, 'vida')).not.toBe('grave');
+
+  // Tudo volta igual ao reabrir.
+  const dados = await page.locator('[data-dados-do-planeta]').innerText();
+  await salvo(page);
+  await page.reload();
+  await gerado(page);
+  await aba(page, 'Planeta').click();
+  expect(await page.locator('[data-dados-do-planeta]').innerText()).toBe(dados);
+});
+
+test('cria um planeta hostil, com avisos e sem impedimento', async ({ page }, info) => {
+  await aba(page, 'Planeta').click();
+  await expect.poll(() => nivel(page, 'vida')).toBe('bom');
+  expect(await nivel(page, 'humanos')).toBe('bom');
+  await page.screenshot({ path: info.outputPath('planeta-terra.png') });
+
+  // Tempo entre mexer em um controle e a temperatura mudar.
+  const espera = await page.evaluate(async () => {
+    const c = document.querySelector<HTMLInputElement>('#distancia')!, tempos: number[] = [];
+    const ler = () => document.querySelector('[data-media]')!.getAttribute('data-media');
+    for (let i = 1; i <= 12; i++) {
+      const antes = ler(), inicio = performance.now();
+      c.value = String(426 + 4 * i);
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      while (ler() === antes && performance.now() - inicio < 2000) await new Promise((r) => setTimeout(r, 2));
+      tempos.push(performance.now() - inicio);
+    }
+    return Math.round(tempos.sort((a, b) => a - b)[6]!);
+  });
+  console.log(JSON.stringify({ estimativaMs: espera }));
+  expect(espera).toBeLessThan(150);
+
+  await levar(page, 'distancia', 368);
+  await levar(page, 'co2', 1000);
+  await expect.poll(() => nivel(page, 'vida')).toBe('grave');
+  expect(await nivel(page, 'humanos')).not.toBe('bom');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('planeta-quente.png') });
+  await botao(page, 'Criar planeta').click();
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await botao(page, 'Ver clima e biomas').click();
+  await expect(page.locator('[data-aviso="vapor"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('hostil.png') });
+
+  // Mudar o planeta pede outro cálculo; desfazer traz o de antes.
+  await aba(page, 'Planeta').click();
+  await botao(page, 'Usar a Terra').click();
+  await aba(page, 'Relevo').click();
+  await expect(page.locator('[data-aviso="mudou"]')).toBeVisible();
+  await botao(page, 'Desfazer').click();
+  await expect(page.locator('[data-aviso="mudou"]')).toBeHidden();
+
+  // Face travada: sem controle de mês.
+  await aba(page, 'Planeta').click();
+  await botao(page, 'Usar a Terra').click();
+  await page.getByRole('radio', { name: 'Face fixa', exact: true }).check();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('planeta-travado.png') });
+  await aba(page, 'Relevo').click();
+  await botao(page, 'Gerar planeta').click();
+  await expect(page.locator('[data-aviso="mudou"]')).toBeHidden({ timeout: 30_000 });
+  await expect(botao(page, 'Ver clima e biomas')).toBeVisible({ timeout: 30_000 });
+  await botao(page, 'Ver clima e biomas').click();
+  await page.getByRole('radio', { name: 'Temperatura', exact: true }).check({ force: true });
+  await expect(page.locator('#mes')).toBeHidden();
+  await botao(page, 'Ver mapa plano').click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('travado.png') });
 });

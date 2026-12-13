@@ -35,12 +35,12 @@ export interface AguaDoClima {
 const DESNIVEL = 0.01;
 const MAR = -1, SEM_VISITA = -2;
 
-export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoClima): Tarefa<ResultadoDosRios> {
+export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoClima, raio = 1): Tarefa<ResultadoDosRios> {
   const total = totalDeCelulas(n), porFace = n * n;
   const viz = tabelas.vizinhas8(n);
   const altura = new Float32Array(entrada);
-  const area = areasDaFace(n).map((a) => a * RAIO_DA_TERRA_KM ** 2);
-  const passoM = (Math.PI / 2 / n) * RAIO_DA_TERRA_KM * 1000;
+  const area = areasDaFace(n).map((a) => a * (RAIO_DA_TERRA_KM * raio) ** 2);
+  const passoM = (Math.PI / 2 / n) * RAIO_DA_TERRA_KM * raio * 1000;
   yield 0.1;
 
   /** Altura da água se toda depressão enchesse até transbordar. */
@@ -184,9 +184,9 @@ export const NUMEROS_POR_TRECHO = 9;
  * Trechos de rio prontos para desenhar: direção e altura das duas pontas e a
  * área drenada. As curvas saem de um pequeno desvio fixo em cada célula.
  */
-export function trechosDeRio(semente: string, n: number, r: ResultadoDosRios): Float32Array<ArrayBuffer> {
-  const porFace = n * n, celulaKm2 = (4 * Math.PI * RAIO_DA_TERRA_KM ** 2) / totalDeCelulas(n);
-  const minima = Math.max(RIOS.areaVisivel, celulaKm2 * 5);
+export function trechosDeRio(semente: string, n: number, r: ResultadoDosRios, raio = 1): Float32Array<ArrayBuffer> {
+  const porFace = n * n, celulaKm2 = (4 * Math.PI * (RAIO_DA_TERRA_KM * raio) ** 2) / totalDeCelulas(n);
+  const minima = Math.max(RIOS.areaVisivel * Math.min(1, raio ** 2), celulaKm2 * 5);
   const chave = criarSorteio(semente, 'rios/curvas').inteiro(1, 2 ** 31) | 1;
   const desvio = (k: number, eixo: number) => {
     let a = Math.imul(k + 1, 0x9e3779b1) ^ Math.imul(eixo, 0x85ebca6b) ^ chave;

@@ -9,9 +9,17 @@ import {
 import type { Desenho } from '../nucleo/campos';
 import type { Continentes } from '../nucleo/continentes';
 import { GRADE_MEDIA } from '../nucleo/grade';
+import { calcularEstrela, SOL, type Estrela } from '../nucleo/estrela';
+import { calcularMundo, condicoesDe, TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
+import { PLANETA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import type { Giro, Placas } from '../nucleo/placas';
 
 export interface Escolhas {
+  readonly estrela: Estrela;
+  readonly corpo: Corpo;
+  /** O usuário já confirmou a estrela e o planeta. */
+  readonly estrelaCriada: boolean;
+  readonly corpoCriado: boolean;
   readonly semente: string;
   readonly crostaUnica: boolean;
   readonly quantidadeDePlacas: number;
@@ -28,9 +36,30 @@ export type Foto = Partial<Record<CamadaDaFoto, Bloco>>;
 export const novaSemente = (): string => crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36);
 
 export const escolhasIniciais = (): Escolhas => ({
+  estrela: SOL, corpo: TERRA_DE_HOJE, estrelaCriada: false, corpoCriado: false,
   semente: novaSemente(), crostaUnica: false, quantidadeDePlacas: 12, placas: null, giros: [],
   continentes: null, agua: 1, ilhas: true,
 });
+
+const ZONA_DO_SOL = calcularEstrela(SOL).zona.interna;
+
+/** Enquanto o planeta não é criado, ele acompanha a estrela, no mesmo lugar da zona habitável em que a Terra está. */
+export function trocarEstrela(e: Escolhas, estrela: Estrela): Partial<Escolhas> {
+  if (e.corpoCriado) return { estrela };
+  const distancia = Math.min(PLANETA.distanciaMaxima, Number((calcularEstrela(estrela).zona.interna / ZONA_DO_SOL).toPrecision(3)));
+  return { estrela, corpo: { ...e.corpo, distancia } };
+}
+
+export function condicoesDasEscolhas({ estrela, corpo }: Pick<Escolhas, 'estrela' | 'corpo'>): CondicoesDoPlaneta {
+  const dados = calcularEstrela(estrela);
+  return condicoesDe(corpo, dados, calcularMundo(corpo, estrela, dados));
+}
+
+function mesmasCondicoes(a: Escolhas, b: Escolhas): boolean {
+  if (a.estrela === b.estrela && a.corpo === b.corpo) return true;
+  const x = condicoesDasEscolhas(a), y = condicoesDasEscolhas(b);
+  return (Object.keys(x) as (keyof CondicoesDoPlaneta)[]).every((nome) => x[nome] === y[nome]);
+}
 
 /** O relevo precisa de continentes e, se houver placas móveis, delas também. */
 export function paraDesenho(e: Escolhas): Desenho | null {
@@ -41,10 +70,10 @@ export function paraDesenho(e: Escolhas): Desenho | null {
   };
 }
 
-/** As duas escolhas dão o mesmo relevo? A quantidade de água não muda a forma, só gera aviso. */
+/** As duas escolhas dão o mesmo planeta? A quantidade de água não muda a forma, só gera aviso. */
 export function mesmoRelevo(a: Escolhas, b: Escolhas): boolean {
   return a.semente === b.semente && a.crostaUnica === b.crostaUnica && a.continentes === b.continentes
-    && a.ilhas === b.ilhas && (a.crostaUnica || (a.placas === b.placas && a.giros === b.giros));
+    && a.ilhas === b.ilhas && (a.crostaUnica || (a.placas === b.placas && a.giros === b.giros)) && mesmasCondicoes(a, b);
 }
 
 /** Guarda a galáxia aberta. Por enquanto, ela tem um sistema com um planeta. */
@@ -71,8 +100,8 @@ export class Conversor {
     this.#save = {
       ...this.#save, alteradoEm: new Date().toISOString(),
       sistemas: [{
-        ...sistema, planetas: [{
-          ...planeta, semente: e.semente, versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 0, historico,
+        ...sistema, estrela: { ...e.estrela, criada: e.estrelaCriada }, planetas: [{
+          ...planeta, corpo: { ...e.corpo, criado: e.corpoCriado }, semente: e.semente, versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 0, historico,
           desenho: {
             n: GRADE_MEDIA, crostaUnica: e.crostaUnica, quantidadeDePlacas: e.quantidadeDePlacas,
             placas: e.placas && guardar(e.placas), giros: [...e.giros],
@@ -86,8 +115,9 @@ export class Conversor {
 
   /** Lê o planeta do save aberto. `relevo` diz se ele já tinha sido gerado. */
   deSave(blocos: Blocos): { escolhas: Escolhas; relevo: boolean; formulasAntigas: boolean } | null {
-    const planeta = this.#save.sistemas[0]?.planetas[0], d = planeta?.desenho;
+    const sistema = this.#save.sistemas[0], planeta = sistema?.planetas[0], d = planeta?.desenho;
     if (!planeta || !d) return null;
+    const { criada: estrelaCriada, ...estrela } = sistema!.estrela, { criado: corpoCriado, ...corpo } = planeta.corpo;
     const ler = (ref: RefBloco | null) => {
       const bloco = ref && blocos.get(ref.id);
       if (ref && bloco) this.#refs.set(bloco, ref);
@@ -97,7 +127,7 @@ export class Conversor {
       relevo: planeta.historico.length > 0,
       formulasAntigas: planeta.versaoDosCalculos < VERSAO_DOS_CALCULOS,
       escolhas: {
-        semente: planeta.semente, crostaUnica: d.crostaUnica, quantidadeDePlacas: d.quantidadeDePlacas,
+        estrela, estrelaCriada, corpo, corpoCriado, semente: planeta.semente, crostaUnica: d.crostaUnica, quantidadeDePlacas: d.quantidadeDePlacas,
         placas: ler(d.placas), giros: d.giros, continentes: ler(d.continentes), agua: d.agua, ilhas: d.ilhas,
       },
     };

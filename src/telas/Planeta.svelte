@@ -7,7 +7,9 @@
   import { Globo } from '../visual/globo';
   import PainelClima from './PainelClima.svelte';
   import PainelContinentes from './PainelContinentes.svelte';
+  import PainelEstrela from './PainelEstrela.svelte';
   import PainelPlacas from './PainelPlacas.svelte';
+  import PainelPlaneta from './PainelPlaneta.svelte';
   import PainelRelevo from './PainelRelevo.svelte';
 
   type Etapa = keyof typeof textos.planeta.etapas;
@@ -19,13 +21,15 @@
   let larguraDaJanela = $state(0);
   let globo = $state.raw<Globo>();
   let semVideo = $state(false);
-  let etapa = $state<Etapa>('placas');
+  let etapa = $state<Etapa>('estrela');
   let girando = $state(false);
   let emMapa = $state(false);
   let quadros = $state<number | null>(null);
   const sessao = new Sessao(new Banco());
 
   const feitas = $derived<Record<Etapa, boolean>>({
+    estrela: sessao.escolhas.estrelaCriada,
+    planeta: sessao.escolhas.corpoCriado,
     placas: sessao.escolhas.crostaUnica || sessao.escolhas.placas !== null,
     continentes: sessao.escolhas.continentes !== null,
     relevo: sessao.relevoAtual,
@@ -42,7 +46,10 @@
     } catch {
       semVideo = true;
     }
-    void sessao.abrir().then((tinhaRelevo) => { if (tinhaRelevo) etapa = 'relevo'; });
+    void sessao.abrir().then((tinhaRelevo) => {
+      if (tinhaRelevo) etapa = 'relevo';
+      else if (etapa === 'estrela') etapa = etapas.find(([nome]) => !feitas[nome])?.[0] ?? 'estrela';
+    });
     return () => { sessao.encerrar(); globo?.destruir(); };
   });
 
@@ -52,7 +59,13 @@
   });
   $effect(() => { if (globo && sessao.relevo) globo.mostrarRelevo(sessao.relevo); });
   $effect(() => { globo?.mostrarClima(sessao.clima); });
-  $effect(() => { if (globo) globo.desenhando = desenhando; });
+  $effect(() => { sessao.estimar(); });
+  $effect(() => { if (globo) globo.cena = etapa === 'estrela' ? 'estrela' : !desenhando ? 'relevo' : etapa === 'planeta' ? 'previa' : 'desenho'; });
+  $effect(() => { globo?.mostrarEstrela(sessao.dados); });
+  $effect(() => {
+    const { condicoes, mundo, agua, estimativa } = sessao;
+    globo?.mostrarMundo({ ...condicoes, campo: mundo.campo, seco: agua === 'vapor', faixas: estimativa?.faixas ?? null });
+  });
   $effect(() => { if (globo) globo.emMapa = emMapa; });
   $effect(() => { if (globo) globo.girando = girando; });
   $effect(() => { if (globo) globo.margemDireita = larguraDaJanela > 720 ? 356 : 0; });
@@ -84,10 +97,10 @@
     <button type="button" disabled={!sessao.paraRefazer} title={t.refazerAcao(sessao.paraRefazer)}
       onclick={() => sessao.refazer()}>{t.refazer}</button>
     <button type="button" onclick={() => confirmacao.showModal()}>{t.novo}</button>
-    {#if desenhando || !emMapa}
+    {#if etapa !== 'estrela' && (desenhando || !emMapa)}
       <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
     {/if}
-    {#if !desenhando}
+    {#if etapa !== 'estrela' && !desenhando}
       <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
     {/if}
   </div>
@@ -116,7 +129,9 @@
   {#if semVideo}
     <p class="erro" role="alert">{textos.semVideo}</p>
   {:else if globo}
-    {#if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
+    {#if etapa === 'estrela'}<PainelEstrela {sessao} seguir={() => escolherEtapa('planeta')} />
+    {:else if etapa === 'planeta'}<PainelPlaneta {sessao} seguir={() => escolherEtapa('placas')} />
+    {:else if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
     {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
     {:else}<PainelClima {sessao} {globo} />{/if}
@@ -131,7 +146,7 @@
   <div class="linha">
     <button type="button" onclick={() => confirmacao.close()}>{t.voltar}</button>
     <button type="button" class="principal"
-      onclick={() => { confirmacao.close(); sessao.novo(); escolherEtapa('placas'); }}>{t.novoConfirmar}</button>
+      onclick={() => { confirmacao.close(); sessao.novo(); escolherEtapa(sessao.escolhas.estrelaCriada ? 'planeta' : 'estrela'); }}>{t.novoConfirmar}</button>
   </div>
 </dialog>
 
@@ -151,9 +166,9 @@
     overflow-y: auto; padding: 18px;
     background: var(--painel); border: 1px solid var(--borda); border-radius: 10px;
   }
-  nav { display: flex; margin: 12px -18px 14px; padding: 0 12px; border-bottom: 1px solid var(--borda); }
+  nav { display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 6px; margin: 12px -18px 14px; padding: 0 12px; border-bottom: 1px solid var(--borda); }
   nav button {
-    flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px 8px; font-size: 13.5px;
+    display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px 8px; font-size: 13.5px;
     background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-fraco);
   }
   nav button:hover { color: var(--texto); }

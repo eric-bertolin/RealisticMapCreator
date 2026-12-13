@@ -4,6 +4,7 @@ import { fragmentoDaFita, verticeDaFita } from './sombreadores';
 
 /** Luz e relevo são os mesmos do globo, por isso vêm de fora. */
 export interface LuzComum {
+  queda: { value: number };
   relevo: { value: number };
   sol: { value: THREE.Vector3 };
   luzTotal: { value: boolean };

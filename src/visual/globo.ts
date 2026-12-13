@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Continentes } from '../nucleo/continentes';
-import { GRADE_DO_CLIMA } from '../nucleo/clima';
+import { FAIXAS_DA_ESTIMATIVA, GRADE_DO_CLIMA } from '../nucleo/clima';
+import { CLIMA, ESTRELA, type CondicoesDoPlaneta } from '../nucleo/constantes';
+import { corDaEstrela, type DadosDaEstrela } from '../nucleo/estrela';
+import type { Campo } from '../nucleo/mundo';
 import { GRADE_MEDIA, tabelas, totalDeCelulas, type Vetor } from '../nucleo/grade';
 import type { Giro, Placas } from '../nucleo/placas';
 import { criarSorteio } from '../nucleo/sorteio';
@@ -11,7 +14,7 @@ import { tracarLinhas } from './linhas';
 import { CAMADAS, LARGURA_DA_PALETA, montarPaleta, type Camada } from './paletas';
 import { Setas } from './setas';
 import {
-  fragmentoDoGlobo, fragmentoDoHalo, fragmentoDoMapa, verticeDoGlobo, verticeDoHalo, verticeDoMapa,
+  fragmentoDaCoroa, fragmentoDaEstrela, fragmentoDoGlobo, fragmentoDoHalo, fragmentoDoMapa, verticeDaEstrela, verticeDoGlobo, verticeDoHalo, verticeDoMapa,
 } from './sombreadores';
 
 const RAIO_DA_TERRA_M = 6_371_000;
@@ -36,6 +39,23 @@ export interface DesenhoNaTela {
   giros: readonly Giro[];
   continentes: Continentes | null;
 }
+
+export type Cena = 'estrela' | 'previa' | 'desenho' | 'relevo';
+
+/** O que os dados do planeta mudam na aparência dele. */
+export interface MundoNaTela extends CondicoesDoPlaneta {
+  campo: Campo;
+  /** Sem água líquida, por causa do calor. */
+  seco: boolean;
+  /** Temperaturas da estimativa. Nulo até ficar pronta. */
+  faixas: Float32Array | null;
+}
+
+const AZUL_DO_CEU = new THREE.Color(0.16, 0.4, 0.85), COR_DA_NEVOA = new THREE.Color(0.8, 0.38, 0.1);
+/** Quanto a luz da estrela tinge o planeta. Menor que 1, porque o olho se acostuma com a cor. */
+const TINTA_DA_LUZ = 0.6;
+/** Até onde o brilho em volta da estrela vai, em raios dela. */
+const ALCANCE_DA_COROA = 2.4;
 
 /** Fases de um toque do lápis ou do pincel. A direção é nula fora do planeta. */
 export type Toque = (fase: 'inicio' | 'meio' | 'fim' | 'cancelado', direcao: Vetor | null) => void;
@@ -64,7 +84,17 @@ export class Globo {
   #traco: Fitas;
   #setas = new Setas();
 
-  #luz = { relevo: { value: 0 }, sol: { value: SOL.clone() }, luzTotal: { value: true } };
+  #luz = {
+    relevo: { value: 0 }, sol: { value: SOL.clone() }, luzTotal: { value: true }, queda: { value: CLIMA.quedaPorKm / 1000 },
+  };
+  #mundo = {
+    corDaLuz: { value: new THREE.Vector3(1, 1, 1) }, ceu: { value: new THREE.Vector4(...AZUL_DO_CEU, 1) }, aurora: { value: 0 },
+    seco: { value: false }, porDia: { value: false }, faixas: { value: new Float32Array(FAIXAS_DA_ESTIMATIVA) },
+  };
+  #raioDoPlaneta = 1;
+  #cenaDaEstrela = new THREE.Scene();
+  #estrela: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  #coroa: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   #modo = {
     escolhida: { value: -1 }, pincel: { value: new THREE.Vector4() }, marca: { value: new THREE.Vector4() },
     celulasDoDesenho: { value: 1 }, celulas: { value: 1 },
@@ -85,7 +115,7 @@ export class Globo {
   #mes = MEDIA_DO_ANO;
   #trocaDoMes = 0;
   #tamanhoDaTela = { value: new THREE.Vector2(1, 1) };
-  #desenhando = true;
+  #qual: Cena = 'estrela';
   #comPlacas = false;
   #exagero = 1;
   #iluminarTudo = false;
@@ -117,7 +147,7 @@ export class Globo {
     const malha = new THREE.PlaneGeometry(1, 1, DIVISOES_DA_FACE, DIVISOES_DA_FACE);
     this.#paleta = new THREE.DataTexture(montarPaleta(), LARGURA_DA_PALETA, 4);
     this.#paleta.needsUpdate = true;
-    const comuns = { ...this.#texturas, paleta: { value: this.#paleta }, ...this.#luz, ...this.#modo };
+    const comuns = { ...this.#texturas, paleta: { value: this.#paleta }, ...this.#luz, ...this.#modo, ...this.#mundo };
     this.#faces = Array.from({ length: 6 }, (_, face) => new THREE.ShaderMaterial({
       vertexShader: verticeDoGlobo, fragmentShader: fragmentoDoGlobo,
       uniforms: { ...comuns, faceAtual: { value: face } },
@@ -135,13 +165,22 @@ export class Globo {
       this.#planeta.add(face);
     }
     this.#planeta.rotation.order = 'ZYX';
-    this.#planeta.rotation.z = THREE.MathUtils.degToRad(-23.4);
+    const corDaEstrelaNaTela = { value: new THREE.Vector3(1, 1, 1) };
+    this.#estrela = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), new THREE.ShaderMaterial({
+      vertexShader: verticeDaEstrela, fragmentShader: fragmentoDaEstrela, uniforms: { cor: corDaEstrelaNaTela },
+    }));
+    this.#coroa = new THREE.Mesh(new THREE.SphereGeometry(ALCANCE_DA_COROA, 64, 32), new THREE.ShaderMaterial({
+      vertexShader: verticeDoHalo, fragmentShader: fragmentoDaCoroa,
+      uniforms: { cor: corDaEstrelaNaTela, raio: { value: 1 }, alcance: { value: ALCANCE_DA_COROA } },
+      side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.#cenaDaEstrela.add(this.#estrela, this.#coroa, criarCeu());
 
     const halo = new THREE.Mesh(
       new THREE.SphereGeometry(RAIO_DO_HALO, 96, 48),
       new THREE.ShaderMaterial({
         vertexShader: verticeDoHalo, fragmentShader: fragmentoDoHalo,
-        uniforms: { sol: this.#luz.sol, raio: { value: RAIO_DO_HALO } },
+        uniforms: { sol: this.#luz.sol, ceu: this.#mundo.ceu, raio: { value: RAIO_DO_HALO } },
         side: THREE.BackSide, transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending,
       }),
@@ -235,8 +274,36 @@ export class Globo {
     this.#desenhoMudou = true;
   }
 
-  /** Alterna entre o desenho (esfera lisa) e o relevo. */
-  set desenhando(sim: boolean) { this.#desenhando = sim; this.#atualizarModo(); }
+  /** O que aparece: a estrela, a prévia do planeta, o desenho em uma esfera lisa ou o relevo. */
+  set cena(qual: Cena) { this.#qual = qual; this.#atualizarModo(); }
+  get #desenhando(): boolean { return this.#qual !== 'relevo'; }
+
+  mostrarEstrela(e: DadosDaEstrela): void {
+    // Escala reduzida, para a menor e a maior estrela caberem na tela.
+    const raio = THREE.MathUtils.clamp(0.8 * e.raio ** 0.3, 0.4, 1.05);
+    this.#estrela.scale.setScalar(raio);
+    this.#coroa.scale.setScalar(raio);
+    this.#coroa.material.uniforms.raio!.value = raio;
+    this.#coroa.material.uniforms.alcance!.value = raio * ALCANCE_DA_COROA;
+    (this.#estrela.material.uniforms.cor!.value as THREE.Vector3).set(...corDaEstrela(e.temperatura));
+    this.#mudou = true;
+  }
+
+  mostrarMundo(m: MundoNaTela): void {
+    const u = this.#mundo, cor = corDaEstrela(m.corDaEstrela), doSol = corDaEstrela(ESTRELA.temperaturaDoSol);
+    const tinta = cor.map((c, i) => 1 + TINTA_DA_LUZ * (c / doSol[i]! - 1)), maior = Math.max(...tinta);
+    u.corDaLuz.value.set(tinta[0]! / maior, tinta[1]! / maior, tinta[2]! / maior);
+    const ceu = AZUL_DO_CEU.clone().lerp(COR_DA_NEVOA, m.nevoa);
+    u.ceu.value.set(ceu.r, ceu.g, ceu.b, Math.min(1.8, m.pressao ** 0.4) * (1 + m.nevoa));
+    u.aurora.value = m.campo === 'forte' ? 1 : m.campo === 'fraco' ? 0.35 : 0;
+    u.seco.value = m.seco;
+    u.porDia.value = m.travada;
+    if (m.faixas) u.faixas.value = m.faixas as Float32Array<ArrayBuffer>;
+    this.#luz.queda.value = (CLIMA.quedaPorKm * m.gravidade) / 1000;
+    this.#raioDoPlaneta = m.raio;
+    this.#planeta.rotation.z = THREE.MathUtils.degToRad(-m.inclinacao);
+    this.#atualizarModo();
+  }
   set comPlacas(sim: boolean) { this.#comPlacas = sim; this.#atualizarModo(); }
   set comSetas(sim: boolean) { this.#setas.malha.visible = sim; this.#mudou = true; }
   /** Mapa plano no lugar do globo. O desenho é sempre feito no globo. */
@@ -299,7 +366,7 @@ export class Globo {
     this.#observador.disconnect();
     this.#encerrar.abort();
     this.#controles.dispose();
-    for (const cena of [this.#cena, this.#cenaPlana]) cena.traverse((o) => {
+    for (const cena of [this.#cena, this.#cenaPlana, this.#cenaDaEstrela]) cena.traverse((o) => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
@@ -340,35 +407,35 @@ export class Globo {
     const cena = new THREE.Scene(), forma = new THREE.PlaneGeometry();
     for (const { vertexShader, fragmentShader, uniforms } of [this.#faces[0]!, this.#mapa])
       for (const defines of [
-        {}, { COM_PLACAS: '' }, { COM_CLIMA: '' }, { COM_PLACAS: '', COM_CLIMA: '' }, { DESENHANDO: '' }, { DESENHANDO: '', COM_PLACAS: '' },
+        {}, { COM_PLACAS: '' }, { COM_CLIMA: '' }, { COM_PLACAS: '', COM_CLIMA: '' }, { DESENHANDO: '' }, { DESENHANDO: '', COM_PLACAS: '' }, { PREVIA: '' },
       ] as Record<string, string>[]) {
-        if ('DESENHANDO' in defines && vertexShader === verticeDoMapa) continue;
+        if (('DESENHANDO' in defines || 'PREVIA' in defines) && vertexShader === verticeDoMapa) continue;
         cena.add(new THREE.Mesh(forma, new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines })));
       }
-    void Promise.all([cena, this.#cena].map((c) => this.#desenho.compileAsync(c, this.#camera)));
+    void Promise.all([cena, this.#cena, this.#cenaDaEstrela].map((c) => this.#desenho.compileAsync(c, this.#camera)));
   }
 
   #atualizarModo(): void {
     this.#mudou = true;
-    const desenhando = this.#desenhando;
+    const desenhando = this.#desenhando, previa = this.#qual === 'previa';
     for (const material of [...this.#faces, this.#mapa]) {
       const defines: Record<string, string> = {};
-      if (desenhando) defines.DESENHANDO = '';
-      if (this.#comPlacas) defines.COM_PLACAS = '';
+      if (desenhando) defines[previa ? 'PREVIA' : 'DESENHANDO'] = '';
+      if (this.#comPlacas && !previa) defines.COM_PLACAS = '';
       if (this.#clima && !desenhando) defines.COM_CLIMA = '';
       if (Object.keys(defines).join() === Object.keys(material.defines).join()) continue;
       material.defines = defines;
       material.needsUpdate = true;
     }
-    this.#luz.relevo.value = desenhando ? 0 : this.#exagero / RAIO_DA_TERRA_M;
-    this.#luz.luzTotal.value = desenhando || this.#iluminarTudo;
+    this.#luz.relevo.value = desenhando ? 0 : this.#exagero / (RAIO_DA_TERRA_M * this.#raioDoPlaneta);
+    this.#luz.luzTotal.value = !previa && (desenhando || this.#iluminarTudo);
     const plano = (this.#vista.plano.value = this.#emMapa && !desenhando), clima = this.#clima && !desenhando ? this.#camada : null;
     this.#controles.enabled = !plano;
     const mostrar = (fitas: Fitas, sim: boolean) => {
       (plano ? this.#cenaPlana : this.#planeta).add(fitas.malha);
       fitas.malha.visible = sim && fitas.malha.geometry.instanceCount > 0;
     };
-    mostrar(this.#rios, !desenhando && !(clima && SEM_RIOS.includes(clima)));
+    mostrar(this.#rios, !desenhando && !this.#mundo.seco.value && !(clima && SEM_RIOS.includes(clima)));
     this.#rios.congela = clima !== null && clima !== 'altitude';
     mostrar(this.#ventos, clima === 'ventos');
     mostrar(this.#correntes, clima === 'correntes');
@@ -484,12 +551,13 @@ export class Globo {
     // Com tudo iluminado, a luz vem de cima do ombro de quem olha, para o relevo aparecer.
     const sol = this.#luz.sol.value;
     if (this.#luz.luzTotal.value) sol.set(-0.55, 0.6, 1).normalize().applyQuaternion(this.#camera.quaternion);
+    else if (this.#mundo.porDia.value) sol.set(1, 0, 0).applyEuler(this.#planeta.rotation); // a pino em 0° N, 0° L
     else sol.copy(SOL);
     const plano = this.#vista.plano.value;
     // De longe os rios afinam; de perto, engrossam.
     this.#rios.escala = plano ? THREE.MathUtils.clamp(this.#pixelsPorRadiano / 900, 0.3, 2)
       : THREE.MathUtils.clamp(1.7 / (this.#camera.position.length() - 1), 0.3, 2);
-    this.#desenho.render(plano ? this.#cenaPlana : this.#cena, this.#camera);
+    this.#desenho.render(this.#qual === 'estrela' ? this.#cenaDaEstrela : plano ? this.#cenaPlana : this.#cena, this.#camera);
   }
 
   #medir(agora: number): void {

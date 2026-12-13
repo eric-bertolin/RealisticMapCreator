@@ -14,6 +14,8 @@ import { malhaDe } from './fluxo';
 import {
   GRADE_GROSSA, areasDaFace, celulaNaGradeMenor, comMoldura, criarAmostra, ler, localizar, tabelas, totalDeCelulas,
 } from './grade';
+import { calcularEstrela, type Estrela } from './estrela';
+import { calcularMundo, condicoesDe, estadoDaAgua, mudarGas, type Corpo, type EstadoDaAgua, type Termometro } from './mundo';
 import { prepararRadiacao, type TabelasDeRadiacao } from './radiacao';
 import type { AguaDoClima } from './rios';
 import type { Tarefa } from './tarefa';
@@ -84,7 +86,7 @@ export interface PedidoDaBase {
 export function* calcularBase(o: PedidoDaBase): Tarefa<BaseDoClima> {
   const { condicoes: c } = o;
   const malha = malhaDe(GRADE_GROSSA), superficie = resumirTerreno(o.altura, o.n, GRADE_GROSSA);
-  const radiacao = prepararRadiacao(o.tabelas, c.pressao, c.co2);
+  const radiacao = prepararRadiacao(o.tabelas, c);
   const passos = calcularTemperatura({ malha, superficie, condicoes: c, radiacao, anos: ANOS });
   let coluna: Float32Array<ArrayBuffer>;
   for (;;) {
@@ -100,6 +102,68 @@ export function* calcularBase(o: PedidoDaBase): Tarefa<BaseDoClima> {
   const reduzido = reduzir(desvio, fina, GRADE_GROSSA);
   for (let k = 0; k < coluna.length; k++) coluna[k]! += reduzido[k % reduzido.length]!;
   return { coluna, corrente };
+}
+
+export interface Estimativa extends Termometro {
+  /** Média do ano em faixas iguais, do polo sul ao norte. Com a face travada, do meio da noite ao meio do dia. */
+  faixas: Float32Array<ArrayBuffer>;
+  agua: EstadoDaAgua;
+}
+const GRADE_DA_ESTIMATIVA = 8;
+export const FAIXAS_DA_ESTIMATIVA = 12;
+
+/** Prévia rápida da temperatura, sem ventos nem relevo: a mesma conta do clima em uma grade pequena, com terra espalhada por igual. */
+export function* estimarClima(o: { condicoes: CondicoesDoPlaneta; terra: number; tabelas: TabelasDeRadiacao }): Tarefa<Estimativa> {
+  const malha = malhaDe(GRADE_DA_ESTIMATIVA), { total, d, area } = malha, c = o.condicoes;
+  const superficie = { terra: new Float32Array(total).fill(o.terra), altura: new Float32Array(total).fill(500) };
+  const t = yield* calcularTemperatura({ malha, superficie, condicoes: c, radiacao: prepararRadiacao(o.tabelas, c), anos: ANOS });
+  const termometro = medirTemperatura(t, malha, () => 0);
+  const faixas = new Float32Array(FAIXAS_DA_ESTIMATIVA), areas = new Float32Array(FAIXAS_DA_ESTIMATIVA);
+  for (let k = 0; k < total; k++) {
+    const lado = Math.asin(Math.max(-1, Math.min(1, d[3 * k + (c.travada ? 0 : 1)]!))) / Math.PI + 0.5;
+    const f = Math.min(FAIXAS_DA_ESTIMATIVA - 1, Math.floor(lado * FAIXAS_DA_ESTIMATIVA));
+    for (let m = 0; m < 12; m++) faixas[f]! += (t[m * total + k]! * area[k]!) / 12;
+    areas[f]! += area[k]!;
+  }
+  return { ...termometro, faixas: faixas.map((s, f) => s / areas[f]!), agua: estadoDaAgua(termometro.media, termometro.maxima, c.pressao) };
+}
+
+/** Escolha: temperatura média procurada, em °C, perto da Terra, e CO₂ máximo que a busca usa. */
+const MEDIA_BOA = 15, CO2_DA_BUSCA = [1e-6, 0.3] as const;
+
+/** CO₂ que deixa o planeta com clima ameno. Sem solução, devolve o valor que chega mais perto. */
+export function* acharCo2(o: { corpo: Corpo; estrela: Estrela; terra: number; tabelas: TabelasDeRadiacao }): Tarefa<number> {
+  const dados = calcularEstrela(o.estrela), VOLTAS = 9;
+  let [a, b] = CO2_DA_BUSCA.map(Math.log) as [number, number];
+  for (let volta = 0; volta < VOLTAS; volta++) {
+    const meio = (a + b) / 2, corpo = mudarGas(o.corpo, 'co2', Math.exp(meio));
+    const { media } = yield* estimarClima({
+      condicoes: condicoesDe(corpo, dados, calcularMundo(corpo, o.estrela, dados)), terra: o.terra, tabelas: o.tabelas,
+    });
+    if (media < MEDIA_BOA) a = meio; else b = meio;
+  }
+  return Number(Math.exp((a + b) / 2).toPrecision(3));
+}
+
+/** Média do planeta e médias do ano no lugar mais frio e no mais quente, em °C. `esfria`: quanto a altitude tira em cada célula. */
+export function medirTemperatura(t: Float32Array, { total, area }: { total: number; area: Float32Array }, esfria: (k: number) => number): Termometro {
+  const r = { media: 0, minima: Infinity, maxima: -Infinity };
+  for (let k = 0; k < total; k++) {
+    let ano = -esfria(k);
+    for (let m = 0; m < 12; m++) ano += t[m * total + k]! / 12;
+    r.media += (ano * area[k]!) / (4 * Math.PI);
+    r.minima = Math.min(r.minima, ano); r.maxima = Math.max(r.maxima, ano);
+  }
+  return r;
+}
+
+const quedaNoChao = (terreno: Terreno, c: CondicoesDoPlaneta) =>
+  (k: number) => ((CLIMA.quedaPorKm * c.gravidade) / 1000) * terreno.altura[k]! * terreno.terra[k]!;
+
+/** Estado da água da superfície, pela temperatura já calculada. */
+export function aguaDoPlaneta(temperatura: Float32Array, terreno: Terreno, c: CondicoesDoPlaneta): EstadoDaAgua {
+  const t = medirTemperatura(temperatura, malhaDe(GRADE_DO_CLIMA), quedaNoChao(terreno, c));
+  return estadoDaAgua(t.media, t.maxima, c.pressao);
 }
 
 export interface MesesDoAr {
@@ -200,6 +264,9 @@ export interface ResumoDoClima {
   /** Mês mais quente e mais frio de qualquer ponto, em °C. */
   maxima: number;
   minima: number;
+  /** Médias do ano no planeta, no lugar mais frio e no mais quente. */
+  termometro: Termometro;
+  agua: EstadoDaAgua;
   /** Parte da terra em cada clima, na ordem de CLIMAS. */
   climas: number[];
 }
@@ -209,7 +276,11 @@ export function resumirClima(
   temperatura: Float32Array, chuva: Float32Array, terreno: Terreno, clima: Uint8Array, n: number, c: CondicoesDoPlaneta,
 ): ResumoDoClima {
   const { total, area } = malhaDe(GRADE_DO_CLIMA), porMetro = (CLIMA.quedaPorKm * c.gravidade) / 1000;
-  const r: ResumoDoClima = { temperatura: 0, chuva: 0, maxima: -Infinity, minima: Infinity, climas: CLIMAS.map(() => 0) };
+  const termometro = medirTemperatura(temperatura, malhaDe(GRADE_DO_CLIMA), quedaNoChao(terreno, c));
+  const r: ResumoDoClima = {
+    temperatura: 0, chuva: 0, maxima: -Infinity, minima: Infinity, climas: CLIMAS.map(() => 0),
+    termometro, agua: estadoDaAgua(termometro.media, termometro.maxima, c.pressao),
+  };
   for (let m = 0; m < 12; m++)
     for (let k = 0; k < total; k++) {
       const peso = area[k]! / (4 * Math.PI), noChao = temperatura[m * total + k]! - porMetro * terreno.altura[k]! * terreno.terra[k]!;

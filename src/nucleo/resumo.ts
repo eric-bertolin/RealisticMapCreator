@@ -16,7 +16,7 @@ export interface ResumoDoRelevo {
   profundidadeMedia: number;
 }
 
-export function resumir({ altura, lago }: Pick<ResultadoDosRios, 'altura' | 'lago'>, n: number): ResumoDoRelevo {
+export function resumir({ altura, lago }: Pick<ResultadoDosRios, 'altura' | 'lago'>, n: number, raio = 1): ResumoDoRelevo {
   const areas = areasDaFace(n), porFace = n * n;
   let mar = 0, terra = 0, lagos = 0, agua = 0, alturas = 0, maisAlto = -Infinity, maisFundo = Infinity;
   for (let k = 0; k < altura.length; k++) {
@@ -31,7 +31,7 @@ export function resumir({ altura, lago }: Pick<ResultadoDosRios, 'altura' | 'lag
   const profundo = altura.reduce((s, h, k) => (h < 0 ? s - h * areas[k % porFace]! : s), 0);
   return {
     mar: mar / (mar + terra), lagos: terra ? lagos / terra : 0,
-    oceanos: agua / (4 * Math.PI) / (AGUA.camadaDaTerraKm * 1000),
+    oceanos: (agua * raio ** 2) / (4 * Math.PI) / (AGUA.camadaDaTerraKm * 1000),
     maisAlto, maisFundo: Math.min(0, maisFundo),
     alturaMedia: terra ? alturas / terra : 0, profundidadeMedia: mar ? profundo / mar : 0,
   };

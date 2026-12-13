@@ -26,7 +26,7 @@ export function montarMundo(desenho: Desenho, n: number) {
   const bruta = new Float32Array(6 * n * n);
   for (let face = 0; face < 6; face++)
     bruta.set(concluir(calcularFace({ ...desenho, ...campos, n, face })), face * n * n);
-  return { ...campos, bruta, ...concluir(calcularRios(bruta, n)) };
+  return { ...campos, bruta, ...concluir(calcularRios(bruta, n, undefined, desenho.raio)) };
 }
 
 /** Os mesmos passos de `gerarPlaneta`, sem dividir o trabalho. `altura` é a da superfície, na grade `n`. */
@@ -50,7 +50,8 @@ export function montarClima(altura: Float32Array, n: number, condicoes: Condicoe
 const abrir = (caminho: string) => new Uint8Array(inflateSync(readFileSync(new URL(`../../${caminho}`, import.meta.url))));
 let tabelas: TabelasDeRadiacao | undefined;
 export const lerTabelas = (): TabelasDeRadiacao => (tabelas ??= {
-  calor: lerTabela(abrir('src/dados/calor.bin'), 'calor'), luz: lerTabela(abrir('src/dados/luz-Sol.bin'), 'luz'),
+  calor: lerTabela(abrir('src/dados/calor.bin'), 'calor'), sol: lerTabela(abrir('src/dados/luz-Sol.bin'), 'luz'),
+  fria: lerTabela(abrir('src/dados/luz-3000K.bin'), 'luz'),
 });
 
 /** Altura e climas reais da Terra na grade média. Detalhes em `testes/dados/LEIAME.md`. */

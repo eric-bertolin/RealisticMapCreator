@@ -55,11 +55,13 @@ export function* calcularSuperficie(o: PedidoDaSuperficie): Tarefa<Superficie> {
       }
       const c = (clima[k] = classificar(t, p));
       const umidade = ano / Math.max(60, evaporacaoDoAno(t));
+      // Sem nenhuma chuva nem neve, o lugar frio fica com a rocha à mostra.
+      const coberto = c === GELO && ano > 1;
       corComVida(cor, umidade, media, quente);
-      if (c === GELO) misturar(cor, BRANCO, 1);
+      if (coberto) misturar(cor, BRANCO, 1);
       guardar(vida, k, cor);
       corSemVida(cor, umidade, media);
-      if (c === GELO) misturar(cor, BRANCO, 1);
+      if (coberto) misturar(cor, BRANCO, 1);
       guardar(esteril, k, cor);
     }
     if ((j & 15) === 15) yield (j + 1) / n;

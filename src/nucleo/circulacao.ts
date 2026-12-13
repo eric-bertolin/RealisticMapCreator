@@ -24,11 +24,11 @@ export function larguraDasFaixas(rotacao: number): number {
   return 90 / Math.max(1, quantas);
 }
 
-/** Média por faixa de latitude, e a leitura contínua dela. */
-function porLatitude(m: Malha, campo: Float32Array, inicio: number) {
+/** Média por faixa de latitude, e a leitura contínua dela. Com `eixo` 0, as faixas são em volta do ponto com a estrela a pino. */
+function porLatitude(m: Malha, campo: Float32Array, inicio: number, eixo: 0 | 1 = 1) {
   const soma = new Float64Array(FAIXAS), area = new Float64Array(FAIXAS);
   for (let k = 0; k < m.total; k++) {
-    const x = limitar((Math.asin(limitar(m.d[3 * k + 1]!, -1, 1)) / Math.PI + 0.5) * FAIXAS, 0, FAIXAS - 1e-6);
+    const x = limitar((Math.asin(limitar(m.d[3 * k + eixo]!, -1, 1)) / Math.PI + 0.5) * FAIXAS, 0, FAIXAS - 1e-6);
     const f = Math.floor(x);
     soma[f]! += campo[inicio + k]! * m.area[k]!; area[f]! += m.area[k]!;
   }
@@ -106,11 +106,11 @@ export interface Ventos {
 export function calcularVentos(m: Malha, temperatura: Float32Array, terra: Float32Array, c: CondicoesDoPlaneta): Ventos {
   const { total, d } = m, raioM = RAIO_DA_TERRA_KM * 1000 * c.raio;
   const vento = new Float32Array(36 * total), cisalhamento = new Float32Array(12 * total), descida = new Float32Array(12 * total);
-  const lado = ladoDaBacia(m, terra);
+  const lado = c.travada ? new Float32Array(total) : ladoDaBacia(m, terra);
   const largura = larguraDasFaixas(c.rotacao), pressao = new Float32Array(total), bacia = new Float32Array(total);
   for (let mes = 0; mes < 12; mes++) {
     const t = temperatura.subarray(mes * total, (mes + 1) * total);
-    const faixa = porLatitude(m, temperatura, mes * total);
+    const faixa = porLatitude(m, temperatura, mes * total, c.travada ? 0 : 1);
     // O ar sobe perto da latitude mais quente, que acompanha as estações.
     const topo = Math.max(...faixa.media);
     let peso = 0, centro = 0;
@@ -120,6 +120,12 @@ export function calcularVentos(m: Malha, temperatura: Float32Array, terra: Float
     });
     const subida = (centro / peso) * VENTO.acompanhaEstacao;
     for (let k = 0; k < total; k++) {
+      if (c.travada) {
+        // Uma circulação só: o ar sobe onde a estrela está a pino e desce no lado da noite.
+        const perto = (Math.asin(limitar(d[3 * k]!, -1, 1)) * 180) / Math.PI;
+        pressao[k] = -VENTO.pressaoDasFaixas * d[3 * k]! - VENTO.pressaoPorGrau * limitar(t[k]! - faixa.em(perto), -25, 25);
+        continue;
+      }
       const latitude = (Math.asin(limitar(d[3 * k + 1]!, -1, 1)) * 180) / Math.PI;
       const relativa = latitude - subida * (1 - Math.abs(latitude) / 90);
       const onda = -Math.cos((Math.PI * relativa) / largura);

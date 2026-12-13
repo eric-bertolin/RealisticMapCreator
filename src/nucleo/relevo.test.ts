@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { montarMundo, sortearDesenho } from './apoioDeTeste';
 import { calcularCampos, type Desenho } from './campos';
 import { MAR } from './constantes';
-import { faixaDeMar, parteDeMar, pintar, sortearContinentes } from './continentes';
+import { aguaParaMar, faixaDeMar, parteDeMar, pintar, sortearContinentes } from './continentes';
 import { comMoldura, criarAmostra, direcoes, ler, localizar, tabelas, totalDeCelulas } from './grade';
 import { resumir } from './resumo';
 import { trechosDeRio } from './rios';
@@ -201,5 +201,32 @@ describe('continentes e água', () => {
     expect(f.esperada).toBeCloseTo(0.71, 2);
     expect(faixaDeMar(0.2).maxima).toBeLessThan(f.minima);
     expect(faixaDeMar(10).minima).toBe(1);
+  });
+});
+
+describe('tamanho e gravidade', () => {
+  it('mais gravidade dá montanhas e mares mais rasos, e planeta menor precisa de menos água', () => {
+    const desenho = sortearDesenho('mundo');
+    const de = (raio: number, gravidade: number) => {
+      const m = montarMundo({ ...desenho, raio, gravidade }, N);
+      for (const v of m.altura) if (!Number.isFinite(v)) throw new Error('valor inválido');
+      return resumir(m, N, raio);
+    };
+    const terra = de(1, 1), pesado = de(1.5, 1.8), leve = de(0.53, 0.38);
+    expect(pesado.maisAlto).toBeLessThan(0.8 * terra.maisAlto);
+    expect(pesado.profundidadeMedia).toBeLessThan(0.7 * terra.profundidadeMedia);
+    expect(leve.maisAlto).toBeGreaterThan(1.3 * terra.maisAlto);
+    expect(leve.oceanos).toBeLessThan(terra.oceanos);
+    // O mar continua no mesmo lugar do desenho.
+    expect(Math.abs(pesado.mar - terra.mar)).toBeLessThan(0.05);
+    expect(Math.abs(leve.mar - terra.mar)).toBeLessThan(0.05);
+  });
+
+  it('a faixa de mar acompanha o tamanho do planeta', () => {
+    const grande = { raio: 1.5, gravidade: 1.8 };
+    expect(faixaDeMar(1, { raio: 1, gravidade: 1 })).toEqual(faixaDeMar(1));
+    expect(faixaDeMar(1, { raio: 1.5, gravidade: 1 }).esperada).toBeLessThan(faixaDeMar(1).esperada);
+    const f = faixaDeMar(aguaParaMar(0.6, grande), grande);
+    expect(f.minima).toBeLessThanOrEqual(0.6); expect(f.maxima).toBeGreaterThanOrEqual(0.6);
   });
 });

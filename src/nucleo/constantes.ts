@@ -80,26 +80,146 @@ export const RIOS = {
   sedimento: 0.3,
 } as const;
 
-/** O que o planeta recebe da estrela e do próprio ar. A parte 4 liga os controles a estes valores. */
+/** O que o clima precisa saber do planeta. Sai das escolhas do usuário em `mundo.ts`. */
 export interface CondicoesDoPlaneta {
-  /** Luz que chega ao alto da atmosfera, em W/m². */
+  /** Luz que chega ao alto da atmosfera, na média do ano, em W/m². */
   luz: number;
+  /** Temperatura da superfície da estrela, em K. Muda quanta luz o ar e o gelo refletem. */
+  corDaEstrela: number;
+  /** Duração do ano, em anos da Terra. */
+  ano: number;
+  excentricidade: number;
   /** Inclinação do eixo, em graus. */
   inclinacao: number;
   /** Voltas em torno do eixo, em relação à Terra. 2 é um dia de 12 horas. */
   rotacao: number;
+  /** A mesma face fica sempre voltada para a estrela, que está a pino em 0° N, 0° L. */
+  travada: boolean;
   /** Pressão do ar, em bar. */
   pressao: number;
   /** Parte do ar que é CO₂, de 0 a 1. */
   co2: number;
+  /** Calor a mais que o metano segura, em relação à Terra de hoje, em W/m². */
+  metano: number;
+  /** Neblina de metano, de 0 (ar limpo) a 1 (espessa). */
+  nevoa: number;
   /** Em relação à Terra. */
   gravidade: number;
   raio: number;
 }
 
 export const TERRA: CondicoesDoPlaneta = {
-  luz: 1361, inclinacao: 23.44, rotacao: 1, pressao: 1, co2: 4.2e-4, gravidade: 1, raio: 1,
+  luz: 1361, corDaEstrela: 5772, ano: 1, excentricidade: 0, inclinacao: 23.44, rotacao: 1, travada: false,
+  pressao: 1, co2: 4.2e-4, metano: 0, nevoa: 0, gravidade: 1, raio: 1,
 };
+
+/** Detalhes na nota da etapa 2, seções 2, 3 e 10. */
+export const ESTRELA = {
+  /** Temperatura do Sol, em K, e idade dele, em bilhões de anos. */
+  temperaturaDoSol: 5772, idadeDoSol: 4.57,
+  /** log L = a · log M + b: [até esta massa, a, b] (Eker et al., 2018, tabela 4). */
+  luminosidade: [
+    [0.45, 2.028, -0.976], [0.72, 4.572, -0.102], [1.05, 5.743, -0.007],
+    [2.4, 4.329, 0.01], [7, 3.967, 0.093], [31, 2.865, 1.105],
+  ],
+  /** Raio até 1,5 massa solar e log T acima disso, coeficientes de grau 2, 1 e 0 (Eker et al., 2018, tabela 5). */
+  raio: [0.438, 0.479, 0.075], temperatura: [-0.17, 0.888, 3.671], trocaDeFormula: 1.5,
+  /** Escolha: metade da faixa, em log da massa, em que uma fórmula passa para a outra sem degrau. */
+  emenda: 0.04,
+  /** Vida em bilhões de anos: 10 · M / L. Aproximação comum em livros. */
+  vidaDoSol: 10,
+  /** Brilho com a idade (Gough, 1981). Em outras estrelas, a curva é esticada pela vida delas. Escolha. */
+  clareia: 0.4,
+  /** Escolha: parte do aumento de brilho que vem do raio, para repetir a evolução do Sol. */
+  raioComBrilho: 0.39,
+  /** Limites dos controles. A relação de Eker vale de 0,179 a 31. */
+  massaMinima: 0.18, massaMaxima: 30, idadeMinima: 0.05, idadeDoUniverso: 13.8,
+  metalMinimo: -1, metalMaximo: 0.5,
+  /** Faixa da opção earthlike (decisão do usuário) e parte da vida que ela deixa usar. Escolha. */
+  earthlikeMinima: 0.18, earthlikeMaxima: 1.5, parteDaVida: 0.9, idadeMinimaParaVida: 0.5,
+  /** Metade dos metais do Sol (Gonzalez et al., 2001). Abaixo disso, só aviso. */
+  metalParaRochosos: -0.3,
+  /** Raios X no começo, em parte da luz total: 10^-3,05 (Wright et al., em Pass et al., 2025). */
+  raiosXNoInicio: 10 ** -3.05, quedaDosRaiosX: 1.23,
+  /**
+   * Duração dessa fase: [massa, bilhões de anos]. Até 0,3: Pass et al. (2025), eq. 7. Em 0,5: Engle (2023).
+   * De 0,8 em diante: 0,1, como em Luger et al. (2015).
+   */
+  faseAtiva: [[0.18, 3.1], [0.3, 1.3], [0.5, 0.5], [0.8, 0.1]],
+  /** Escolha: partes da luz em raios X acima das quais as erupções são médias e fortes. */
+  erupcoesMedias: 3e-5, erupcoesFortes: 3e-4,
+} as const;
+
+/**
+ * Zona habitável (Kopparapu et al., 2014, tabela 1): luz em relação à da Terra,
+ * S = s + a·T + b·T² + c·T³ + d·T⁴, com T = temperatura da estrela − 5780. Vale de 2600 a 7200 K.
+ */
+export const ZONA = {
+  venus: [1.776, 2.136e-4, 2.533e-8, -1.332e-11, -3.097e-15],
+  estufa: [1.107, 1.332e-4, 1.58e-8, -8.308e-12, -1.931e-15],
+  estufaPesado: [1.188, 1.433e-4, 1.707e-8, -8.968e-12, -2.084e-15],
+  estufaLeve: [0.99, 1.209e-4, 1.404e-8, -7.418e-12, -1.713e-15],
+  maxima: [0.356, 6.171e-5, 1.698e-9, -3.198e-12, -5.575e-16],
+  marte: [0.32, 5.547e-5, 1.526e-9, -2.874e-12, -5.011e-16],
+  temperaturaMinima: 2600, temperaturaMaxima: 7200,
+} as const;
+
+export const PLANETA = {
+  /** R = (1,07 − 0,21 · núcleo) · M^(1/3,7) (Zeng et al., 2016), de 1 a 8 M⊕. Chen e Kipping (2017) dão M^0,279 até 2 M⊕. */
+  raioSemFerro: 1.07, raioPorFerro: 0.21, expoente: 1 / 3.7, ferroDaTerra: 0.33,
+  /** Parte de ferro em que a fórmula vale. */
+  ferroMaximo: 0.4,
+  /** Velocidade de escape da Terra, em km/s. */
+  escapeDaTerra: 11.186,
+  massaMinima: 0.05, massaMaxima: 8,
+  /** Faixa da zona habitável calculada, e massa a partir da qual muitos planetas retêm gás (Chen e Kipping, 2017). */
+  massaParaVida: 0.1, massaMaximaParaVida: 5, massaDosGasosos: 2,
+  distanciaMinima: 0.01, distanciaMaxima: 500, excentricidadeMaxima: 0.8,
+  diaMinimo: 4, diaMaximo: 720, pressaoMinima: 0.01, pressaoMaxima: 20,
+  co2Minimo: 1e-6, co2Maximo: 0.96, metanoMinimo: 1e-7, metanoMaximo: 0.05, oxigenioMaximo: 0.6, argonioMaximo: 0.3,
+  /**
+   * Face travada: t = ω·a⁶·I·Q / (3·G·M²·k₂·R⁵) (Gladman et al., 1996, lida em Thirouin et al., 2014). Q e o dia
+   * inicial são os de Kasting et al. (1993), citados em Barnes (2017); I = 0,4·m·R²; k₂ = 0,3.
+   */
+  Q: 100, k2: 0.3, inercia: 0.4, diaInicialH: 13.5,
+  /** Segura o ar: a luz máxima cresce com a 4ª potência do escape (Zahnle e Catling, 2017). Escolha: Marte fica no limite. */
+  luzDeMarte: 0.43, escapeDeMarte: 5.03,
+  /** Os raios X acumulados crescem menos que a luz da estrela: I · L^-0,6 (Zahnle e Catling, 2017, eq. 27). */
+  raiosXPelaLuz: -0.6,
+  /** Campo magnético. Escolha: duração em bilhões de anos por massa da Terra, e dia a partir do qual o campo é fraco. */
+  vidaDoCampo: 10, ferroParaCampo: 0.05, diaDoCampoFraco: 240,
+  /** Média, em °C, em que o mar começa a se perder para o espaço (340 K, citado em Yang et al., 2013). */
+  marSePerde: 67,
+  /** Menor pressão em que existe água líquida, em bar: ponto triplo da água. */
+  pressaoMinimaDaAgua: 0.0061,
+} as const;
+
+/** Calor que o metano segura, em W/m², já descontada a luz que ele absorve (Byrne e Goldblatt, 2014, seção 3.2). */
+export const METANO = {
+  /** Parte do ar da Terra de hoje, já incluída na calibração do clima. */
+  daTerra: 1.9e-6,
+  pressao: [0.5, 1, 2],
+  partes: [1e-7, 1.9e-6, 1e-4, 7.5e-4, 1e-2],
+  /**
+   * Uma linha por pressão. Em 0,0001 e no pico, valores do artigo. Escolha: o começo, pela regra comum
+   * 0,036·√ppb, e o fim, porque o artigo só mostra a queda em gráfico.
+   */
+  calor: [[0.3, 1.4, 6.2, 10.3, 5], [0.3, 1.6, 7.2, 9, 3], [0.3, 1.7, 7.6, 8.3, 2]],
+  /** Razão CH₄/CO₂ em que a neblina começa e em que fica espessa (Arney et al., 2016). Só em ar quase sem oxigênio. */
+  nevoaComeca: 0.1, nevoaEspessa: 0.21, oxigenioMaximo: 1e-3,
+  /** Escolha: parte da luz que a neblina tira, para esfriar perto dos 20 °C de Arney et al. (2016). */
+  nevoaTira: 0.14,
+} as const;
+
+/** Limites para pessoas sem proteção: Dole (1964), tabela 4, página 21, lida no original. 1 mmHg = 1,333 mbar. */
+export const HUMANOS = {
+  /** Pressão no ar respirado, em bar. O pulmão soma 47 mmHg de vapor, descontados da pressão total. */
+  vaporNoPulmao: 0.0627, oxigenioMinimo: 0.08, oxigenioMaximo: 0.533, co2Maximo: 0.0093,
+  nitrogenioMaximo: 3.1, argonioMaximo: 1.63,
+  gravidadeMaxima: 1.5, mediaMinima: 0, mediaMaxima: 30,
+  /** Escolha: limites em que nem equipamento resolve. */
+  gravidadeImpossivel: 3, pressaoImpossivel: 60, quenteImpossivel: 80, frioImpossivel: -100,
+} as const;
 
 /** Detalhes na nota da etapa 2, seção 7. "Escolha" foi calibrada com o clima real da Terra. */
 export const CLIMA = {
@@ -111,6 +231,23 @@ export const CLIMA = {
   trocaNoEquador: 1.5, trocaNoPolo: 0.49, trocaNaTerra: 0.79,
   /** Escolha: luz refletida por mar gelado e terra com neve. Menores que o 0,7 do gelo limpo, por causa das nuvens e das matas. */
   reflexoDoGelo: 0.45, reflexoDaNeve: 0.3,
+  /**
+   * Face travada: parte do lado do dia coberta por nuvens espessas, quanto ela cresce com a luz (em relação à Terra) e
+   * quanto essas nuvens refletem. Escolha, entre a luz refletida de Yang et al. (2013, tabela 1), de 0,42 a 0,53, e o
+   * que falta para os planetas menos iluminados do THAI não congelarem demais.
+   */
+  nuvensNoDia: 0.25, nuvensPelaLuz: 0.42, nuvensNoMaximo: 0.95, nuvemEspessa: 0.55,
+  /** Escolha: quanto a troca de calor aumenta com a face travada, para ficar perto dos modelos 3D (THAI: Sergeev et al., 2022). */
+  trocaTravada: 6,
+  /**
+   * Espessura do ar limpo para a luz do Sol a 1 bar. Cresce com a 4ª potência da cor (lei de Rayleigh). Escolha, para
+   * mais nitrogênio esquentar um pouco até uns 3 bar e esfriar acima disso.
+   */
+  espessuraDoAr: 0.05,
+  /** Escolha: rotação mínima usada na troca de calor, porque a fórmula exagera em planetas lentos. */
+  rotacaoMinimaDaTroca: 0.25,
+  /** Maior temperatura das tabelas de radiação, em °C. O cálculo para nela. */
+  temperaturaMaxima: 97, temperaturaMinima: -150,
   /** Parte da luz refletida e cobertura de nuvens (Vladilo, 2015, tabela 1). */
   reflexoDaTerra: 0.18, nuvemBase: -0.11, nuvemPorGrau: 0.00798,
   nuvensNoMar: 0.7, nuvensNaTerra: 0.6, nuvensMedias: 0.67,

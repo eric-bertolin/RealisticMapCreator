@@ -1,21 +1,31 @@
 const numero = (v: number, casas = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const porcento = (v: number) => `${numero(v * 100)}%`;
 
-const graus = (v: number) => `${numero(v, 1)} °C`;
+/** As tabelas de radiação param em 97 °C. */
+const graus = (v: number) => (v >= 96.95 ? '97 °C ou mais' : `${numero(v, 1)} °C`);
+/** Três algarismos, do muito pequeno ao muito grande. */
+const curto = (v: number) => v.toLocaleString('pt-BR', { maximumSignificantDigits: 3 });
+const parteDoAr = (v: number) => (v < 0.001 ? `${numero(v * 1e6, v < 1e-5 ? 1 : 0)} ppm` : `${numero(v * 100, v < 0.1 ? 2 : 1)}%`);
+const tempo = (bilhoes: number): string =>
+  bilhoes > 1000 ? 'mais de 1 trilhão de anos' : bilhoes >= 1 ? `${numero(bilhoes, 1)} bilhões de anos`
+  : bilhoes >= 0.001 ? `${numero(bilhoes * 1000)} milhões de anos` : 'menos de 1 milhão de anos';
+/** Horas, dias ou anos da Terra. */
+const duracao = (horas: number): string =>
+  horas < 72 ? `${numero(horas, 1)} h` : horas < 700 * 24 ? `${numero(horas / 24, horas < 2400 ? 1 : 0)} dias` : `${numero(horas / 8766, 1)} anos`;
 
 export const pt = {
   titulo: 'Realistic Map Creator',
   nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta' },
   planeta: {
     nome: 'Planeta',
-    etapas: { placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima' },
+    etapas: { estrela: 'Estrela', planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
     refazerAcao: (acao?: string) => (acao ? `Refazer: ${acao}` : 'Nada para refazer'),
     novo: 'Novo planeta',
     novoPergunta: 'Começar um planeta novo?',
-    novoAviso: 'O planeta atual sai do salvamento automático. Dá para voltar com Desfazer enquanto esta página estiver aberta.',
+    novoAviso: 'A estrela continua a mesma. O planeta atual sai do salvamento automático. Dá para voltar com Desfazer enquanto esta página estiver aberta.',
     novoConfirmar: 'Começar novo', voltar: 'Voltar',
     sortear: 'Sortear', girarGlobo: 'Girar globo', pausarGlobo: 'Pausar giro',
     verMapa: 'Ver mapa plano', verGlobo: 'Ver globo',
@@ -25,11 +35,91 @@ export const pt = {
     comoVer: 'Arraste para girar o globo ou mover o mapa. A roda do mouse aproxima.',
   },
   acoes: {
+    estrela: 'estrela', sortearEstrela: 'sortear estrela', sol: 'usar o Sol', criarEstrela: 'criar estrela',
+    corpo: 'dados do planeta', sortearCorpo: 'sortear planeta', terraDeHoje: 'usar a Terra', criarPlaneta: 'criar planeta', acharCo2: 'ajustar o CO₂',
     crosta: 'tipo de crosta', sortearPlacas: 'sortear placas', desenharPlaca: 'desenhar placa',
     unirPlacas: 'juntar placas', limparPlacas: 'apagar placas', movimento: 'movimento da placa',
     sortearMovimentos: 'sortear movimentos', terra: 'desenhar terra', mar: 'apagar terra',
     sortearContinentes: 'sortear continentes', limparContinentes: 'apagar continentes',
     quantidade: 'quantidade de placas', agua: 'água do planeta', ilhas: 'ilhas vulcânicas', semente: 'semente', novo: 'novo planeta',
+  },
+  estrela: {
+    soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado a estrelas que permitem água líquida e vida.',
+    sortear: 'Sortear estrela', sol: 'Usar o Sol', criar: 'Criar estrela', seguir: 'Ir para o planeta',
+    massa: 'Massa', massas: (v: number) => `${curto(v)} × o Sol`,
+    idade: 'Idade', tempo, metais: 'Elementos pesados', vezesOSol: (v: number) => `${curto(10 ** v)} × o Sol`,
+    metaisAjuda: 'Tudo que não é hidrogênio nem hélio. É a matéria-prima dos planetas rochosos.',
+    permite: 'Permite planetas earthlike', naoPermite: 'Não permite planetas earthlike',
+    dados: 'Dados calculados', tipo: 'Tipo',
+    tipos: {
+      M: 'M, anã vermelha', K: 'K, laranja', G: 'G, amarela', F: 'F, branco-amarelada', A: 'A, branca', B: 'B, azulada', O: 'O, azul',
+    },
+    temperatura: 'Temperatura', kelvin: (v: number) => `${numero(v)} K`, brilho: 'Brilho', raio: 'Raio', vida: 'Tempo de vida', zona: 'Zona habitável',
+    entre: (a: number, b: number) => `${curto(a)} a ${curto(b)} UA`,
+    erupcoes: 'Erupções', niveis: { fracas: 'Fracas', medias: 'Médias', fortes: 'Fortes' },
+    motivos: {
+      massaBaixa: 'Pequena demais para a faixa estudada.',
+      massaAlta: 'Com mais de 1,5 massa solar, a estrela vive pouco e emite muito ultravioleta.',
+      jovem: 'Jovem: na Terra, a vida levou centenas de milhões de anos para deixar sinais.',
+      fimDaVida: 'A estrela está no fim da vida.',
+      vidaCurta: 'Vida curta: sobra menos tempo para a vida evoluir.',
+      erupcoes: 'As erupções podem arrancar parte do ar de planetas próximos.',
+      faceTravada: 'A zona habitável fica tão perto que os planetas podem ter uma face sempre no escuro.',
+      metais: 'Poucos elementos pesados: planetas rochosos grandes seriam raros.',
+    },
+  },
+  mundo: {
+    soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado, e ajusta o CO₂ sozinho para o clima ficar ameno.',
+    sortear: 'Sortear planeta', terra: 'Usar a Terra', criar: 'Criar planeta', seguir: 'Ir para as placas',
+    tamanho: 'Tamanho', massa: 'Massa', massas: (v: number) => `${curto(v)} × a Terra`, ferro: 'Núcleo de ferro', parte: (v: number) => `${numero(v * 100)}% da massa`,
+    orbita: 'Órbita e giro', distancia: 'Distância da estrela', ua: (v: number) => `${curto(v)} UA`,
+    excentricidade: 'Órbita alongada', alongada: (v: number) => (v < 0.005 ? 'redonda' : numero(v, 2)),
+    inclinacao: 'Inclinação do eixo', grausDoEixo: (v: number) => `${numero(v, 1)}°`, dia: 'Duração do dia', duracao,
+    giro: 'Giro', giros: { auto: 'Automático', livre: 'Gira', travado: 'Face fixa' },
+    giroAjuda: {
+      auto: (travada: boolean) => (travada ? 'Pelo cálculo, a maré já travou a mesma face voltada para a estrela.' : 'Pelo cálculo, o planeta gira livre.'),
+      livre: () => 'O planeta gira, mesmo que a maré já devesse ter travado a face dele.',
+      travado: () => 'A mesma face fica sempre voltada para a estrela.',
+    },
+    ar: 'Ar', pressao: 'Pressão', bar: (v: number) => `${curto(v)} bar`, oxigenio: 'Oxigênio', argonio: 'Argônio', co2: 'CO₂', metano: 'Metano', parteDoAr,
+    nitrogenio: (v: number) => `O resto do ar é nitrogênio: ${parteDoAr(v)}.`,
+    acharCo2: 'Ajustar o CO₂ para clima ameno', ajustando: 'Procurando o CO₂',
+    semEstimativa: 'Não foi possível calcular a temperatura.',
+    vida: 'Água líquida e vida', niveisDaVida: { bom: 'Earthlike', aviso: 'Earthlike, com avisos', grave: 'Não é earthlike' },
+    humanos: 'Pessoas', niveisHumanos: { bom: 'Vivem sem proteção', aviso: 'Só com equipamento', grave: 'Impossível' },
+    incerto: 'Resultado incerto', incertoAjuda: 'Longe das condições da Terra, o clima calculado é só uma ideia geral. Motivo:',
+    incertezas: {
+      pressao: 'pressão', co2: 'muito CO₂', giro: 'duração do dia', inclinacao: 'eixo muito inclinado', tamanho: 'tamanho', estrela: 'cor da estrela',
+      metano: 'metano', faceTravada: 'face fixa', orbita: 'órbita alongada',
+    },
+    dados: 'Dados calculados', estimada: 'Temperatura média, estimada', media: 'Temperatura média', calculando: 'calculando', graus,
+    frioECalor: 'Lugar mais frio e mais quente', dois: (a: number, b: number) => `${numero(a)} °C e ${b >= 96.95 ? '97 °C ou mais' : `${numero(b)} °C`}`,
+    raio: 'Raio', km: (v: number) => `${numero(v)} km`, gravidade: 'Gravidade', g: (v: number) => `${numero(v, 2)} g`,
+    luz: 'Luz recebida', ano: 'Ano', agua: 'Água', estados: { liquida: 'Líquida', gelo: 'Congelada', vapor: 'Vapor' },
+    travar: 'Tempo para travar a face', campo: 'Campo magnético', campos: { nenhum: 'Nenhum', fraco: 'Fraco', forte: 'Forte' },
+    previa: 'A prévia mostra mar, gelo ou rocha, conforme a temperatura. Os continentes vêm depois.',
+    motivosDaVida: {
+      estrela: 'A estrela não permite planetas earthlike.', dentroDaEstrela: 'A órbita encosta na estrela.',
+      massaBaixa: 'Massa baixa demais para manter ar por muito tempo.', massaAlta: 'Massa alta demais: deve virar um planeta de gás.',
+      retemGas: 'Com mais de 2 massas da Terra, muitos planetas guardam uma capa espessa de gás.',
+      quente: 'Perto demais da estrela: a água se perde para o espaço.', frio: 'Longe demais da estrela, mesmo com muito CO₂.',
+      bordaQuente: 'No limite quente da zona habitável.', bordaFria: 'No limite frio da zona habitável.',
+      ferve: 'O calor transforma os mares em vapor.', congela: 'Nenhum lugar passa de 0 °C na média do ano.',
+      semAr: 'Ar rarefeito demais para água líquida.', perdeAr: 'A estrela arranca o ar deste planeta com o tempo.',
+      raiosX: 'A juventude da estrela pode ter arrancado boa parte do ar.',
+      faceTravada: 'Uma face fica sempre no claro e a outra, no escuro. A vida ficaria mais na parte iluminada.',
+      poucaAgua: 'Pouca água: mares pequenos e terra seca.', soMar: 'Com tanta água para este tamanho, quase não sobra terra acima do mar.',
+      orbita: 'Órbita alongada: a luz muda muito durante o ano.', nevoa: 'Neblina de metano cobre o planeta e esfria a superfície.',
+      crostaUnica: 'Sem placas móveis, o CO₂ não é renovado, e o clima é menos estável.',
+    },
+    motivosHumanos: {
+      semAr: 'Ar rarefeito demais: é preciso traje pressurizado.', poucoOxigenio: 'Falta oxigênio.', muitoOxigenio: 'Oxigênio em excesso, tóxico com o tempo.',
+      co2: 'CO₂ em nível tóxico.', nitrogenio: 'Nitrogênio demais, com efeito anestésico.', argonio: 'Argônio demais, com efeito anestésico.',
+      metano: 'Metano e oxigênio juntos podem explodir.', pressao: 'A pressão esmagaria qualquer base.',
+      gravidade: 'Gravidade acima de 1,5 g.', frio: 'Frio demais até no lugar mais quente.', quente: 'Quente demais até no lugar mais frio.',
+      radiacao: 'Sem campo magnético e com pouco ar, a radiação chega ao chão.', erupcoes: 'As erupções da estrela dão doses altas de radiação.',
+      ozonio: 'Sem oxigênio não há ozônio, e o ultravioleta chega ao chão.',
+    },
   },
   placas: {
     crosta: 'Tipo de crosta', moveis: 'Placas móveis', unica: 'Crosta única',
@@ -72,7 +162,7 @@ export const pt = {
   relevo: {
     gerar: 'Gerar planeta', cancelar: 'Cancelar', calculando: 'Calculando o planeta',
     faltaContinente: 'Desenhe ou sorteie os continentes para gerar o planeta.',
-    mudou: 'O desenho mudou depois deste planeta. Gere de novo para atualizar.',
+    mudou: 'O desenho ou os dados do planeta mudaram depois deste planeta. Gere de novo para atualizar.',
     formulas: 'Este planeta foi gerado com fórmulas antigas. Com as atuais, o clima entra e os vales e rios mudam. O desenho continua igual.',
     recalcular: 'Recalcular', agoraNao: 'Agora não',
     erro: 'Não foi possível gerar o planeta.', verClima: 'Ver clima e biomas',
@@ -86,7 +176,7 @@ export const pt = {
   },
   clima: {
     falta: 'Gere o planeta na etapa Relevo para ver o clima.', calculando: 'O clima aparece quando o cálculo terminar.',
-    antigo: 'O desenho mudou depois deste clima. Gere o planeta de novo para atualizar.',
+    antigo: 'O desenho ou os dados do planeta mudaram depois deste clima. Gere o planeta de novo para atualizar.',
     camada: 'Camada',
     camadas: {
       natural: 'Natural', altitude: 'Altitude', temperatura: 'Temperatura', chuva: 'Chuva', ventos: 'Ventos',
@@ -110,6 +200,11 @@ export const pt = {
     legenda: 'Parte da terra', semTerra: 'Este planeta não tem terra.', semFuracoes: 'Nenhuma região com condições para furacões neste mês.',
     resumo: 'Planeta', temperatura: 'Temperatura média', chuva: 'Chuva por ano', maxima: 'Mês mais quente, em um lugar', minima: 'Mês mais frio, em um lugar',
     ponto: 'Lugar escolhido', clique: 'Clique no planeta para ver o clima de um lugar.', fechar: 'Fechar',
+    travada: 'A mesma face fica sempre voltada para a estrela, a pino em 0° N, 0° L. Não há dias nem estações.',
+    mesDoAno: (dias: string) => `Um mês aqui é 1/12 do ano do planeta: ${dias}.`,
+    vapor: 'Quente demais para mares: a água virou vapor, e o fundo do mar ficou seco.',
+    gelo: 'Na média do ano, nenhum lugar passa de 0 °C: os mares ficam congelados.',
+    incerto: 'Resultado incerto',
     mar: 'Mar', altitude: 'Altitude', profundidade: 'Profundidade', mediaDoLugar: 'Temperatura média', chuvaDoLugar: 'Chuva por ano',
     coordenadas: (lat: number, lon: number) =>
       `${numero(Math.abs(lat), 1)}° ${lat < 0 ? 'S' : 'N'}, ${numero(Math.abs(lon), 1)}° ${lon < 0 ? 'O' : 'L'}`,

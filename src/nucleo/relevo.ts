@@ -21,6 +21,7 @@ export interface PedidoDeFace {
   face: number;
   /** Em relação à Terra. Montanhas ficam mais altas em gravidade baixa. */
   gravidade?: number;
+  raio?: number;
 }
 
 const LADO_DO_BLOCO = 16;
@@ -32,14 +33,14 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
   const { campos: c, n, face } = o;
   const ruido = (nome: string) => criarRuido(criarSorteio(o.semente, `relevo/${nome}`));
   const torcao = ruido('torcao'), forma = ruido('costa'), serra = ruido('serra'), chao = ruido('chao');
-  const porGravidade = 1 / (o.gravidade ?? 1);
+  const porGravidade = 1 / (o.gravidade ?? 1), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
   const teto = MONTANHAS.maxima * porGravidade;
   const saida = new Float32Array(n * n);
   const d: [number, number, number] = [0, 0, 0], amostra = criarAmostra();
 
   for (let bj = 0; bj < n; bj += LADO_DO_BLOCO) {
     for (let bi = 0; bi < n; bi += LADO_DO_BLOCO) {
-      const perto = marcosDoBloco(o.marcos, n, face, bi, bj);
+      const perto = marcosDoBloco(o.marcos, n, face, bi, bj, raioKm);
       for (let j = bj; j < Math.min(n, bj + LADO_DO_BLOCO); j++)
         for (let i = bi; i < Math.min(n, bi + LADO_DO_BLOCO); i++) {
           direcaoDaCelula(n, face, i, j, d);
@@ -69,10 +70,10 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
               h += arcoDeIlhas * (1800 + 5200 * pico * pico);
             }
           }
-          for (const m of perto) h = somarMarco(h, o.marcos, m, x, y, z, costa > 0, porGravidade);
+          for (const m of perto) h = somarMarco(h, o.marcos, m, x, y, z, costa > 0, porGravidade, raioKm);
 
           if (costa > 0) h = limitar(h, TERRA_MINIMA, teto);
-          else h = limitar(h, -11_000, o.ilhas && costa < -40 ? teto : MAR_MINIMO);
+          else h = limitar(h, -11_000 * porGravidade, o.ilhas && costa < -40 ? teto : MAR_MINIMO);
           saida[j * n + i] = h;
         }
     }
@@ -135,7 +136,8 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
     fundo -= 2200 * degrau(0.28, 0.62, fractal(serra, x * 24 - 7, y * 24, z * 24, 4));
     const fossa = desce * faixa(limite, 45, 62);
     fundo = mistura(fundo, Math.max(fundo, MAR.fossaM), limitar(fossa * 0.9, 0, 1));
-    return mistura(raso, fundo, talude);
+    // Com mais gravidade, a crosta aguenta menos desnível (Cowan e Abbot, 2014).
+    return mistura(raso, fundo * porGravidade, talude);
   }
 }
 
@@ -143,13 +145,13 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
 const faixa = (x: number, centro: number, largura: number): number => Math.exp(-(((x - centro) / largura) ** 2));
 
 /** Marcos que alcançam um bloco de células. Evita testar todos em cada ponto. */
-function marcosDoBloco(marcos: Marcos, n: number, face: number, i: number, j: number): number[] {
+function marcosDoBloco(marcos: Marcos, n: number, face: number, i: number, j: number, raioKm: number): number[] {
   const meio: [number, number, number] = [0, 0, 0];
   direcaoDaCelula(n, face, i + LADO_DO_BLOCO / 2 - 0.5, j + LADO_DO_BLOCO / 2 - 0.5, meio);
   const raioDoBloco = (LADO_DO_BLOCO * Math.PI) / 2 / n;
   const achados: number[] = [];
   for (let m = 0; m < marcos.length; m += NUMEROS_POR_MARCO) {
-    const alcance = (marcos[m + 3]! * 1.6) / RAIO_DA_TERRA_KM + raioDoBloco;
+    const alcance = (marcos[m + 3]! * 1.6) / raioKm + raioDoBloco;
     const e = Math.hypot(marcos[m]! - meio[0], marcos[m + 1]! - meio[1], marcos[m + 2]! - meio[2]);
     if (e < alcance) achados.push(m);
   }
@@ -157,10 +159,10 @@ function marcosDoBloco(marcos: Marcos, n: number, face: number, i: number, j: nu
 }
 
 function somarMarco(
-  h: number, marcos: Marcos, m: number, x: number, y: number, z: number, terra: boolean, porGravidade: number,
+  h: number, marcos: Marcos, m: number, x: number, y: number, z: number, terra: boolean, porGravidade: number, raioKm: number,
 ): number {
   const raio = marcos[m + 3]!, altura = marcos[m + 4]!;
-  const r = (Math.hypot(x - marcos[m]!, y - marcos[m + 1]!, z - marcos[m + 2]!) * RAIO_DA_TERRA_KM) / raio;
+  const r = (Math.hypot(x - marcos[m]!, y - marcos[m + 1]!, z - marcos[m + 2]!) * raioKm) / raio;
   if (r > 1.6) return h;
   if (altura > 0) {
     // Vulcão em escudo: encosta suave e topo com caldeira.

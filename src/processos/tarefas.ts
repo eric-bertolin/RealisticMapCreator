@@ -1,6 +1,7 @@
 /** Lista dos cálculos que podem rodar fora da tela principal. */
 import {
-  DIAS_DO_MES, GRADE_DO_CLIMA, aguaDosRios, calcularAr, calcularBase, chuvaDoMes, levar, reduzir, resumirClima, zonasDeFuracao,
+  DIAS_DO_MES, GRADE_DO_CLIMA, acharCo2, aguaDoPlaneta, aguaDosRios, calcularAr, calcularBase, chuvaDoMes, estimarClima, levar, reduzir, resumirClima,
+  zonasDeFuracao,
   type ArDoMes, type MesesDoAr, type PedidoDaBase, type ResumoDoClima, type Terreno,
 } from '../nucleo/clima';
 import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
@@ -8,6 +9,8 @@ import { calcularCampos, type Desenho } from '../nucleo/campos';
 import { sortearContinentes } from '../nucleo/continentes';
 import { GRADE_MEDIA, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
 import { sortearPlacas, type Placas } from '../nucleo/placas';
+import type { EstadoDaAgua } from '../nucleo/mundo';
+import type { TabelasDeRadiacao } from '../nucleo/radiacao';
 import { calcularFace, type PedidoDeFace } from '../nucleo/relevo';
 import { resumir, type ResumoDoRelevo } from '../nucleo/resumo';
 import { calcularRios, trechosDeRio } from '../nucleo/rios';
@@ -53,6 +56,8 @@ export interface PedidoDeRios {
   semente: string;
   altura: Float32Array;
   n: number;
+  /** Em relação à Terra. Sem ele, vale 1. */
+  raio?: number;
   /** Sem ele, a chuva é igual em todo o planeta. */
   clima?: { temperatura: Float32Array; chuva: Float32Array; terreno: Terreno; condicoes: CondicoesDoPlaneta };
 }
@@ -86,9 +91,14 @@ export const tarefas = {
   campos: (o: Desenho) => calcularCampos(o),
   face: (o: PedidoDeFace) => calcularFace(o),
 
+  estimativa: (o: { condicoes: CondicoesDoPlaneta; terra: number; tabelas: TabelasDeRadiacao }) => estimarClima(o),
+  co2: (o: Parameters<typeof acharCo2>[0]) => acharCo2(o),
   base: (o: PedidoDaBase) => calcularBase(o),
   *ar(o: { coluna: Float32Array; altura: Float32Array; n: number; chuva: Float32Array | null; condicoes: CondicoesDoPlaneta }): Tarefa<MesesDoAr> {
     return calcularAr(o.coluna, o.altura, o.n, o.chuva, o.condicoes);
+  },
+  *agua(o: { temperatura: Float32Array; terreno: Terreno; condicoes: CondicoesDoPlaneta }): Tarefa<EstadoDaAgua> {
+    return aguaDoPlaneta(o.temperatura, o.terreno, o.condicoes);
   },
   *chuva(o: { mes: ArDoMes; terreno: Terreno; condicoes: CondicoesDoPlaneta }): Tarefa<Float32Array<ArrayBuffer>> {
     return chuvaDoMes(o.mes, o.terreno, o.condicoes);
@@ -99,13 +109,13 @@ export const tarefas = {
   *rios(o: PedidoDeRios): Tarefa<RelevoParaTela> {
     const c = o.clima;
     const agua = c && aguaDosRios(c.temperatura, c.chuva, c.terreno.altura, o.n, c.condicoes);
-    const r = yield* calcularRios(o.altura, o.n, agua);
+    const r = yield* calcularRios(o.altura, o.n, agua, o.raio);
     const altura = comMoldura(r.altura, o.n), lago = comMoldura(r.lago, o.n);
     const superficie = new Float32Array(2 * altura.length);
     for (let k = 0; k < altura.length; k++) { superficie[2 * k] = altura[k]!; superficie[2 * k + 1] = lago[k]!; }
     return {
-      n: o.n, superficie, rios: trechosDeRio(o.semente, o.n, r), nivel: r.altura.map((h, k) => h + r.lago[k]!),
-      alturaMedia: Int16Array.from(reduzir(r.altura, o.n, GRADE_MEDIA), Math.round), resumo: resumir(r, o.n),
+      n: o.n, superficie, rios: trechosDeRio(o.semente, o.n, r, o.raio), nivel: r.altura.map((h, k) => h + r.lago[k]!),
+      alturaMedia: Int16Array.from(reduzir(r.altura, o.n, GRADE_MEDIA), Math.round), resumo: resumir(r, o.n, o.raio),
     };
   },
 };

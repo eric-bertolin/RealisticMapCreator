@@ -36,14 +36,19 @@ export function parteDeMar(continentes: Continentes, n: number): number {
  * Quanto da superfície o mar cobriria, conforme a água do planeta. O volume é
  * dividido pela profundidade média das bacias, que varia com a idade do fundo.
  */
-export function faixaDeMar(oceanos: number): { minima: number; esperada: number; maxima: number } {
-  const camada = oceanos * AGUA.camadaDaTerraKm;
+export function faixaDeMar(oceanos: number, { raio, gravidade } = { raio: 1, gravidade: 1 }): { minima: number; esperada: number; maxima: number } {
+  // Planeta maior espalha a água; com mais gravidade, as bacias ficam mais rasas (Cowan e Abbot, 2014).
+  const camada = (oceanos * AGUA.camadaDaTerraKm * gravidade) / raio ** 2;
   return {
     minima: Math.min(1, camada / AGUA.baciaFundaKm),
     esperada: limitar(camada / AGUA.baciaDaTerraKm, 0.05, 0.95),
     maxima: Math.min(1, camada / AGUA.baciaRasaKm),
   };
 }
+
+/** Água, em oceanos da Terra, que cobriria essa parte da superfície. */
+export const aguaParaMar = (mar: number, { raio, gravidade }: { raio: number; gravidade: number }): number =>
+  (mar * AGUA.baciaDaTerraKm * raio ** 2) / (AGUA.camadaDaTerraKm * gravidade);
 
 /** Sorteia continentes que deixam a parte de mar pedida. Com placas, algumas ficam mais continentais. */
 export function sortearContinentes(semente: string, mar: number, placas: Placas | null, n: number): Continentes {

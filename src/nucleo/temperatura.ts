@@ -3,7 +3,7 @@
  * absorvida, o calor emitido e o que passa para as células vizinhas
  * (Vladilo et al., 2015, levado de faixas de latitude para o globo inteiro).
  */
-import { CLIMA, type CondicoesDoPlaneta } from './constantes';
+import { CLIMA, METANO, TERRA, type CondicoesDoPlaneta } from './constantes';
 import { limitar } from './esfera';
 import { suavizar, type Malha } from './fluxo';
 import type { Radiacao } from './radiacao';
@@ -34,6 +34,26 @@ export function luzDoDia(senoDaLatitude: number, senoDaDeclinacao: number): read
 export const declinacao = (inclinacaoGraus: number, momento: number): number =>
   -Math.sin((inclinacaoGraus * Math.PI) / 180) * Math.cos(2 * Math.PI * (momento + 10 / 365));
 
+/** Momento do ano que daria a mesma posição em uma órbita redonda, e a luz em relação à média do ano. O ponto mais perto da estrela é na virada do ano. */
+export function naOrbita(e: number, momento: number): readonly [momento: number, brilho: number] {
+  if (e === 0) return [momento, 1];
+  const media = 2 * Math.PI * momento;
+  let excentrica = media + e * Math.sin(media);
+  for (let i = 0; i < 12; i++) excentrica -= (excentrica - e * Math.sin(excentrica) - media) / (1 - e * Math.cos(excentrica));
+  const real = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(excentrica / 2), Math.sqrt(1 - e) * Math.cos(excentrica / 2));
+  return [real / (2 * Math.PI), Math.sqrt(1 - e * e) / (1 - e * Math.cos(excentrica)) ** 2];
+}
+
+/** Luz em um ponto, em parte de `luz`, e ângulo da estrela. Com a face travada, depende só da distância até o ponto a pino. */
+export function iluminacao(c: CondicoesDoPlaneta, momento: number): (x: number, y: number) => readonly [luz: number, angulo: number] {
+  if (c.travada) return (x) => (x <= 1e-6 ? [0, 90] : [x, (Math.acos(Math.min(1, x)) * 180) / Math.PI]);
+  const [quando, brilho] = naOrbita(c.excentricidade, momento), dec = declinacao(c.inclinacao, quando);
+  return (_, y) => {
+    const [luz, angulo] = luzDoDia(y, dec);
+    return [luz * brilho, angulo];
+  };
+}
+
 export interface EntradaDaTemperatura {
   malha: Malha;
   superficie: Superficie;
@@ -49,13 +69,19 @@ export function* calcularTemperatura(o: EntradaDaTemperatura): Tarefa<Float32Arr
   const ar = CLIMA.calorDoAr * (c.pressao / c.gravidade);
   const calorTerra = CLIMA.calorDaTerra + ar, calorMar = CLIMA.calorDoMar + ar, calorGelo = calorTerra + CLIMA.calorDoMar / 5;
   const porAltura = (CLIMA.quedaPorKm * c.gravidade) / 1000;
-  const dt = ANO_S / PASSOS;
+  // Sem estações, o tamanho do ano não importa.
+  const ano = c.travada ? 1 : c.ano;
+  // Anos curtos: primeiro passos largos, até o mar esquentar, e depois alguns anos de verdade.
+  const largos = ano < 1 ? o.anos - 2 : 0, anos = ano < 1 ? largos + Math.min(12, Math.ceil(3 / ano)) : o.anos;
+  const luzMaxima = c.luz * (1 - METANO.nevoaTira * c.nevoa);
+
+  const nuvensAltas = Math.min(CLIMA.nuvensNoMaximo, CLIMA.nuvensNoDia + (CLIMA.nuvensPelaLuz * c.luz) / TERRA.luz);
 
   // Troca de calor entre vizinhas. É maior no lado mais iluminado (Vladilo, 2015, seção 2.1).
-  const troca = CLIMA.troca * c.raio ** -1.2 * (c.pressao / c.gravidade) ** 0.4 * c.rotacao ** -0.8;
+  const troca = CLIMA.troca * c.raio ** -1.2 * (c.pressao / c.gravidade) ** 0.4 * (c.travada ? 1 : Math.max(CLIMA.rotacaoMinimaDaTroca, c.rotacao)) ** -0.8 * (c.travada ? CLIMA.trocaTravada : 1);
   const ligacao = new Float64Array(4 * total), soma = new Float64Array(total);
   const modular = (k: number) => {
-    const s = d[3 * k + 1]!;
+    const s = c.travada ? Math.sqrt(1 / 3) : d[3 * k + 1]!; // sem polos frios, vale a média do planeta
     return CLIMA.trocaNoPolo + (CLIMA.trocaNoEquador - CLIMA.trocaNoPolo) * (1 - s * s);
   };
   for (let k = 0; k < total; k++)
@@ -72,12 +98,12 @@ export function* calcularTemperatura(o: EntradaDaTemperatura): Tarefa<Float32Arr
   const diagonal = new Float64Array(total), lado = new Float64Array(total);
   const resolver = criarGradienteConjugado(total, viz, ligacao, diagonal, soma);
 
-  for (let ano = 0; ano < o.anos; ano++) {
-    const ultimo = ano === o.anos - 1;
+  for (let volta = 0; volta < anos; volta++) {
+    const ultimo = volta === anos - 1, dt = ((volta < largos ? 1 : ano) * ANO_S) / PASSOS;
     for (let passo = 0; passo < PASSOS; passo++) {
-      const dec = declinacao(c.inclinacao, (passo + 0.5) / PASSOS);
+      const luzEm = iluminacao(c, (passo + 0.5) / PASSOS);
       for (let k = 0; k < total; k++) {
-        const [luz, angulo] = luzDoDia(d[3 * k + 1]!, dec);
+        const [luz, angulo] = luzEm(d[3 * k]!, d[3 * k + 1]!);
         const f = terra[k]!, nivelDoMar = t[k]!, noAlto = nivelDoMar - porAltura * altura[k]!;
         const geloTerra = parteDeGelo(noAlto), geloMar = parteDeGelo(nivelDoMar - CLIMA.congelamentoDoMar);
         const mu = Math.cos((angulo * Math.PI) / 180);
@@ -86,12 +112,15 @@ export function* calcularTemperatura(o: EntradaDaTemperatura): Tarefa<Float32Arr
         // Nuvens sobre gelo refletem como o próprio gelo, então só contam na parte livre.
         const reflete = (cobertura: number, chao: number, gelo: number, branco: number) =>
           gelo * branco + (1 - gelo) * (cobertura * nuvem + (1 - cobertura) * chao);
-        const chao = f * reflete(CLIMA.nuvensNaTerra, CLIMA.reflexoDaTerra, geloTerra, CLIMA.reflexoDaNeve)
-          + (1 - f) * reflete(CLIMA.nuvensNoMar, refleteMar, geloMar, CLIMA.reflexoDoGelo);
+        const chao = f * reflete(c.travada ? 0 : CLIMA.nuvensNaTerra, CLIMA.reflexoDaTerra, geloTerra, CLIMA.reflexoDaNeve)
+          + (1 - f) * reflete(c.travada ? 0 : CLIMA.nuvensNoMar, refleteMar, geloMar, CLIMA.reflexoDoGelo);
         const nuvens = f * CLIMA.nuvensNaTerra + (1 - f) * CLIMA.nuvensNoMar;
         const [emitido, porGrau] = radiacao.emitir(nivelDoMar + KELVIN);
-        const entra = luz > 0 ? c.luz * luz * (1 - radiacao.refletir(nivelDoMar + KELVIN, angulo, chao)) : 0;
-        const sai = emitido - (CLIMA.calorPresoPorNuvens * nuvens) / CLIMA.nuvensMedias 
+        // Com a face travada, as nuvens são altas: a luz volta antes de passar pelo vapor do ar.
+        const altas = c.travada ? nuvensAltas * (1 - f * geloTerra - (1 - f) * geloMar) : 0;
+        const entra = luz > 0
+          ? luzMaxima * luz * (1 - altas * CLIMA.nuvemEspessa - (1 - altas) * radiacao.refletir(nivelDoMar + KELVIN, angulo, chao)) : 0;
+        const sai = emitido - (CLIMA.calorPresoPorNuvens * nuvens) / CLIMA.nuvensMedias - c.metano
           + CLIMA.ajusteDoCalor + CLIMA.ajustePorGrau * nivelDoMar;
         const inercia = f * (geloTerra * (noAlto > -10 && noAlto < 0 ? calorGelo : calorTerra) + (1 - geloTerra) * calorTerra)
           + (1 - f) * (geloMar * (nivelDoMar > -10 ? calorGelo : calorTerra) + (1 - geloMar) * calorMar);
@@ -100,12 +129,13 @@ export function* calcularTemperatura(o: EntradaDaTemperatura): Tarefa<Float32Arr
         lado[k] = a * ((inercia / dt + b) * nivelDoMar + entra - sai);
       }
       resolver(t, lado);
+      for (let k = 0; k < total; k++) t[k] = limitar(t[k]!, CLIMA.temperaturaMinima, CLIMA.temperaturaMaxima);
       if (ultimo) {
         const mes = passo >> 1;
         for (let k = 0; k < total; k++) meses[mes * total + k]! += t[k]! / 2;
       }
     }
-    yield (ano + 1) / o.anos;
+    yield (volta + 1) / anos;
   }
   return meses;
 }
@@ -121,10 +151,10 @@ export function ajustarSuperficie(
   const { total } = m, saida = new Float32Array(temperatura);
   const interior = suavizar(m, terra, CLIMA.alcanceDoInterior);
   for (let mes = 0; mes < 12; mes++) {
-    const dec = declinacao(c.inclinacao, (mes + 0.5) / 12), antes = ((mes + 11) % 12) * total;
+    const luzEm = iluminacao(c, (mes + 0.5) / 12), antes = ((mes + 11) % 12) * total;
     for (let k = 0; k < total; k++) {
       if (!terra[k]) continue;
-      const luz = luzDoDia(m.d[3 * k + 1]!, dec)[0] / 0.4;
+      const luz = Math.min(1.5, luzEm(m.d[3 * k]!, m.d[3 * k + 1]!)[0] / 0.4);
       // O solo guarda parte da água do mês anterior.
       const agua = 0.5 * (chuva[mes * total + k]! + chuva[antes + k]!);
       const quente = CLIMA.calorDaSeca * Math.exp(-agua / CLIMA.chuvaQueRefresca) * luz;

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
   import { AGUA, RAIO_DA_TERRA_KM } from '../nucleo/constantes';
-  import { faixaDeMar, parteDeMar, pintar, type Continentes } from '../nucleo/continentes';
+  import { aguaParaMar, faixaDeMar, parteDeMar, pintar, type Continentes } from '../nucleo/continentes';
   import { GRADE_MEDIA, totalDeCelulas, type Vetor } from '../nucleo/grade';
   import { textos } from '../textos';
   import type { Globo, Toque } from '../visual/globo';
@@ -23,11 +23,11 @@
 
   const e = $derived(sessao.escolhas);
   const agua = $derived(aguaNova ?? e.agua);
-  const faixa = $derived(faixaDeMar(agua));
+  const faixa = $derived(faixaDeMar(agua, sessao.mundo));
   const mar = $derived(e.continentes ? parteDeMar(e.continentes, n) : 1);
   const falta = $derived(mar > faixa.maxima + 0.005);
   const fora = $derived(e.continentes !== null && (falta || mar < faixa.minima - 0.005));
-  const raio = $derived(tamanho / 2 / RAIO_DA_TERRA_KM);
+  const raio = $derived(tamanho / 2 / (RAIO_DA_TERRA_KM * sessao.mundo.raio));
 
   $effect(() => { globo.raioDoPincel = ferramenta === 'girar' ? 0 : raio; });
   $effect(() => { globo.aoTocar = ferramenta === 'girar' ? undefined : tocar; });
@@ -95,7 +95,7 @@
   <div class="aviso" role="status" data-aviso="agua">
     <p>{t.foraDaFaixa(falta)}</p>
     <div class="linha">
-      <button type="button" onclick={() => mudarAgua((mar * AGUA.baciaDaTerraKm) / AGUA.camadaDaTerraKm)}>{t.ajustar}</button>
+      <button type="button" onclick={() => mudarAgua(aguaParaMar(mar, sessao.mundo))}>{t.ajustar}</button>
       <button type="button" onclick={() => (ignorado = e.continentes)}>{t.ignorar}</button>
     </div>
   </div>

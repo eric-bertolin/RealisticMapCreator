@@ -107,13 +107,13 @@ describe('a Terra real', () => {
 
 describe('radiação', () => {
   it('dobrar o CO₂ segura perto de 3,7 W/m²', () => {
-    const t = lerTabelas(), emite = (co2: number) => prepararRadiacao(t, 1, co2).emitir(288)[0];
+    const t = lerTabelas(), emite = (co2: number) => prepararRadiacao(t, { ...TERRA, co2 }).emitir(288)[0];
     const segura = emite(2.8e-4) - emite(5.6e-4);
     expect(segura).toBeGreaterThan(3);
     expect(segura).toBeLessThan(5);
   });
   it('reflete entre 0 e 1, e mais sobre gelo do que sobre mar', () => {
-    const r = prepararRadiacao(lerTabelas(), 1, TERRA.co2);
+    const r = prepararRadiacao(lerTabelas(), TERRA);
     for (const kelvin of [150, 260, 288, 350]) for (const angulo of [0, 45, 80, 90]) {
       const mar = r.refletir(kelvin, angulo, 0.06), gelo = r.refletir(kelvin, angulo, 0.6);
       expect(mar).toBeGreaterThanOrEqual(0);
