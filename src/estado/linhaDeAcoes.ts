@@ -26,6 +26,9 @@ export class LinhaDeAcoes<T> {
     this.#atual = dados;
   }
 
+  /** Troca a versão atual sem criar uma ação. Serve para mudar só o que está sendo visto. */
+  substituir(dados: T): void { this.#atual = dados; }
+
   desfazer(): boolean { return this.#mover(this.#passado, this.#futuro); }
   refazer(): boolean { return this.#mover(this.#futuro, this.#passado); }
 

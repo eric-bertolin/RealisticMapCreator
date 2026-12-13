@@ -6,16 +6,20 @@ import {
 } from '../nucleo/clima';
 import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { calcularCampos, type Desenho } from '../nucleo/campos';
-import { sortearContinentes } from '../nucleo/continentes';
+import { desempacotar, empacotar } from '../nucleo/empacotar';
+import { envelhecer } from '../nucleo/envelhecer';
+import { parteDeMar, sortearContinentes, type Continentes } from '../nucleo/continentes';
+import { TECTONICA } from '../nucleo/constantes';
 import { GRADE_MEDIA, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
-import { sortearPlacas, type Placas } from '../nucleo/placas';
+import { sortearPlacas, type Giro, type Placas } from '../nucleo/placas';
 import type { EstadoDaAgua } from '../nucleo/mundo';
 import type { TabelasDeRadiacao } from '../nucleo/radiacao';
 import { calcularFace, type PedidoDeFace } from '../nucleo/relevo';
 import { resumir, type ResumoDoRelevo } from '../nucleo/resumo';
-import { calcularRios, trechosDeRio } from '../nucleo/rios';
+import { baixarMar, calcularRios, trechosDeRio } from '../nucleo/rios';
 import { calcularSuperficie, type PedidoDaSuperficie, type Superficie } from '../nucleo/superficie';
 import type { Tarefa } from '../nucleo/tarefa';
+import { avancarCiclo, editar, iniciar, retratar, type Edicao, type Estado, type Evento } from '../nucleo/tectonica';
 
 export interface RelevoParaTela {
   n: number;
@@ -52,9 +56,40 @@ export interface ClimaParaTela {
   foto: { temperaturaMedia: Int16Array<ArrayBuffer>; chuvaAnual: Uint16Array<ArrayBuffer>; clima: Uint8Array<ArrayBuffer> };
 }
 
+/** Placas de um momento depois do começo, e o que o usuário redesenhou nele. */
+export interface MomentoSalvo { estado: Uint8Array; edicao: Edicao | null }
+
+export interface PedidoDeAvanco {
+  /** Sem `momento`, parte deste desenho. */
+  desenho: Desenho & { placas: Placas };
+  momento: MomentoSalvo | null;
+  /** Em Ma: até quando, e de quanto em quanto tempo guardar uma foto. */
+  ate: number;
+  cada: number;
+}
+
+export interface FotoNova {
+  momentoMa: number;
+  estado: Uint8Array<ArrayBuffer>;
+  placas: Placas;
+  giros: Giro[];
+  continentes: Continentes;
+  /** Parte da superfície. */
+  terra: number;
+  eventos: Evento[];
+}
+
+/** Abre o estado guardado e aplica o que o usuário mudou nele. */
+function abrirMomento({ estado, edicao }: MomentoSalvo, o: Desenho): Estado {
+  const e = desempacotar(estado);
+  return edicao ? editar(e, edicao, o) : e;
+}
+
 export interface PedidoDeRios {
   semente: string;
-  altura: Float32Array;
+  /** Parte da água que ainda existe. Com menos, o nível do mar cai. */
+  restante: number;
+  altura: Float32Array<ArrayBuffer>;
   n: number;
   /** Em relação à Terra. Sem ele, vale 1. */
   raio?: number;
@@ -88,7 +123,36 @@ export const tarefas = {
     return sortearContinentes(o.semente, o.mar, o.placas, o.n);
   },
 
-  campos: (o: Desenho) => calcularCampos(o),
+  *campos({ momento, ...o }: Desenho & { momento?: MomentoSalvo | null }) {
+    if (!momento) return yield* calcularCampos(o);
+    const { placas, giros, passado } = retratar(abrirMomento(momento, o));
+    return yield* calcularCampos({ ...o, placas, giros, passado });
+  },
+
+  /** Faz as placas andarem e devolve as fotos do caminho. */
+  *avancar({ desenho: o, momento, ate, cada }: PedidoDeAvanco): Tarefa<FotoNova[]> {
+    const e = momento ? abrirMomento(momento, o) : yield* iniciar(o), de = e.momentoMa, fotos: FotoNova[] = [];
+    let eventos: Evento[] = [], conhecidos: Parameters<typeof avancarCiclo>[2];
+    while (e.momentoMa < ate) {
+      const feito = (e.momentoMa - de) / (ate - de), ciclo = avancarCiclo(e, o, conhecidos);
+      let passo = ciclo.next();
+      for (; !passo.done; passo = ciclo.next()) yield feito + (passo.value * TECTONICA.ciclo) / (ate - de);
+      conhecidos = passo.value.limites;
+      eventos = [...eventos, ...e.eventos];
+      if ((e.momentoMa - de) % cada && e.momentoMa < ate) continue;
+      const { placas, giros, continentes } = retratar(e, passo.value.superficie);
+      fotos.push({ momentoMa: e.momentoMa, estado: empacotar(e), placas, giros, continentes, terra: 1 - parteDeMar(continentes, e.n), eventos });
+      eventos = [];
+    }
+    return fotos;
+  },
+  /** Mapas de uma foto, para mostrar na tela. */
+  *abrirFoto(o: { estado: Uint8Array }) {
+    const { placas, continentes } = retratar(desempacotar(o.estado));
+    return { placas, continentes };
+  },
+  envelhecer: (o: Parameters<typeof envelhecer>[0]) => envelhecer(o),
+
   face: (o: PedidoDeFace) => calcularFace(o),
 
   estimativa: (o: { condicoes: CondicoesDoPlaneta; terra: number; tabelas: TabelasDeRadiacao }) => estimarClima(o),
@@ -109,7 +173,7 @@ export const tarefas = {
   *rios(o: PedidoDeRios): Tarefa<RelevoParaTela> {
     const c = o.clima;
     const agua = c && aguaDosRios(c.temperatura, c.chuva, c.terreno.altura, o.n, c.condicoes);
-    const r = yield* calcularRios(o.altura, o.n, agua, o.raio);
+    const r = yield* calcularRios(baixarMar(o.altura, o.n, o.restante), o.n, agua, o.raio);
     const altura = comMoldura(r.altura, o.n), lago = comMoldura(r.lago, o.n);
     const superficie = new Float32Array(2 * altura.length);
     for (let k = 0; k < altura.length; k++) { superficie[2 * k] = altura[k]!; superficie[2 * k + 1] = lago[k]!; }

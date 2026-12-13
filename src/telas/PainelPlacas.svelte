@@ -139,7 +139,7 @@
   <div class="linha">
     <button type="button" class="principal" disabled={sessao.sorteando}
       onclick={() => { escolhida = null; aviso = ''; void sessao.sortearPlacas(); }}><Dado />{t.sortear}</button>
-    <button type="button" disabled={!e.placas}
+    <button type="button" disabled={!e.placas || e.momento > 0}
       onclick={() => {
         escolhida = null;
         sessao.aplicar(textos.acoes.limparPlacas, { placas: null, giros: [] });

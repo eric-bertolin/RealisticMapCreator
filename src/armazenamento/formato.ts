@@ -1,5 +1,7 @@
 import { SOL, type Estrela } from '../nucleo/estrela';
 import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
+import type { Giro } from '../nucleo/placas';
+import type { Evento } from '../nucleo/tectonica';
 
 /**
  * Formato dos dados salvos. 1 save = 1 galáxia.
@@ -12,7 +14,7 @@ import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 3;
+export const VERSAO_DO_FORMATO = 4;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -49,9 +51,13 @@ export interface Planeta {
   corpo: Corpo & { criado: boolean };
   /** Momento mostrado na tela, em milhões de anos desde o desenho dos continentes. */
   momentoMa: number;
-  /** Fotos em ordem de tempo. A primeira é o momento do desenho (0). */
+  /** O relevo e o clima deste momento já tinham sido gerados: são refeitos ao abrir. */
+  gerado: boolean;
+  /** Último momento que existia antes de o usuário mudar o passado, para oferecer o recálculo. */
+  refazerAte: number | null;
+  /** Fotos em ordem de tempo. As do momento 0 só têm os mapas prontos; as outras têm `giros` e `resumo`. */
   historico: FotoDoPlaneta[];
-  /** O que o usuário desenhou e escolheu. Nulo em saves da versão 1. */
+  /** O que o usuário desenhou e escolheu no momento 0. Nulo em saves da versão 1. */
   desenho: DesenhoSalvo | null;
 }
 
@@ -77,6 +83,24 @@ export interface FotoDoPlaneta {
   /** Células por lado de cada face. */
   n: number;
   camadas: Partial<Record<CamadaDaFoto, RefBloco>>;
+  /** Um por placa, neste momento. */
+  giros?: Giro[];
+  resumo?: ResumoDoMomento;
+  /** O que o usuário redesenhou neste momento, por cima do calculado. */
+  edicao?: { placas: RefBloco | null; giros: Giro[]; continentes: RefBloco };
+}
+
+export interface ResumoDoMomento {
+  /** CO₂, em parte do ar, e temperatura média estimada, em °C. */
+  co2: number;
+  temperatura: number;
+  /** Água perdida para o espaço desde o começo, em oceanos da Terra. */
+  perdida: number;
+  /** Parte continental da superfície. */
+  terra: number;
+  placas: number;
+  /** O que aconteceu desde a foto anterior. */
+  eventos: Evento[];
 }
 
 export type CamadaDaFoto =
@@ -86,7 +110,8 @@ export type CamadaDaFoto =
   | 'idadeDaCrosta' // milhões de anos
   | 'temperaturaMedia' // décimos de °C
   | 'chuvaAnual' // mm
-  | 'clima'; // código de Köppen-Geiger
+  | 'clima' // código de Köppen-Geiger
+  | 'estado'; // placas e crosta, compactadas por `nucleo/empacotar.ts`
 
 export const TIPOS_DE_BLOCO = {
   i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array,
@@ -110,7 +135,8 @@ export function adicionarBloco(blocos: Blocos, bloco: Bloco): RefBloco {
 
 export function blocosCitados(save: Save): RefBloco[] {
   return save.sistemas.flatMap((s) => s.planetas.flatMap((p) => [
-    p.desenho?.placas, p.desenho?.continentes, ...p.historico.flatMap((f) => Object.values(f.camadas)),
+    p.desenho?.placas, p.desenho?.continentes,
+    ...p.historico.flatMap((f) => [...Object.values(f.camadas), f.edicao?.placas, f.edicao?.continentes]),
   ])).filter((r) => r != null);
 }
 
@@ -153,6 +179,14 @@ export function migrar(lido: unknown): Save {
       for (const p of s.planetas) p.corpo = { ...TERRA_DE_HOJE, criado: true };
     }
     save.versaoDoFormato = 3;
+  }
+  // Até a versão 3, só existia o momento do desenho, e ter uma foto queria dizer que o planeta foi gerado.
+  if (save.versaoDoFormato! < 4) {
+    for (const s of save.sistemas) for (const p of s.planetas) {
+      p.gerado = p.historico.length > 0;
+      p.refazerAte = null;
+    }
+    save.versaoDoFormato = 4;
   }
   return save as Save;
 }

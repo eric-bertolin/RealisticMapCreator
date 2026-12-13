@@ -50,6 +50,8 @@ export interface Campos {
   abre: Float32Array;
   /** Profundidade do fundo do mar pela idade, em metros. */
   fundo: Float32Array;
+  /** Só depois que a linha do tempo avança. `bloco` e `berco` como em `Passado`; todos com moldura, menos `berco`. */
+  historia?: { serra: Float32Array; gasto: Float32Array; bloco: Uint8Array; berco: Float64Array };
 }
 
 /** Vulcão ou cratera: direção (3), raio em km, altura em m. Cratera tem altura negativa. */
@@ -67,9 +69,12 @@ export interface ResultadoDosCampos {
 }
 
 /** Um trecho de limite visto por uma das duas placas. */
-interface Trecho {
+export interface Trecho {
   celula: number;
+  eu: number;
   lugar: Vetor;
+  /** Direção desta placa para a outra. */
+  rumo: Vetor;
   outra: number;
   /** Aproximação (positiva) ou afastamento (negativo), em cm/ano. */
   fecha: number;
@@ -80,30 +85,67 @@ interface Trecho {
 
 const FORCAS = ['sobe', 'desce', 'colide', 'largo', 'abre'] as const;
 
-export function* calcularCampos(o: Desenho): Tarefa<ResultadoDosCampos> {
-  const { n } = o, total = totalDeCelulas(n), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
-  const d = tabelas.direcoes(n), viz = tabelas.vizinhas(n);
+/** O que o planeta já viveu, na grade média. Sem ele, o relevo supõe placas que se movem assim há muito tempo. */
+export interface Passado {
+  /** Idade do fundo do mar, em Ma. Em terra, a do mar mais próximo. */
+  idade: Float32Array;
+  /** Altura média das montanhas já erguidas, em m com a gravidade da Terra, e quanto já se gastaram, de 0 a 1. */
+  serra: Float32Array;
+  gasto: Float32Array;
+  /** Pedaço de crosta de cada célula. */
+  bloco: Uint8Array;
+  /** 9 números por pedaço: leva um lugar de hoje para onde ele estava no começo. */
+  berco: Float64Array;
+  pares: readonly Par[];
+}
+
+/** Duas placas que se encostam. */
+export interface Par {
+  a: number; b: number;
+  /** Há quanto tempo se encostam, em Ma. */
+  tempo: number;
+  /** A placa de fundo mais velho, que afunda quando as duas são iguais. */
+  velha: number;
+}
+
+export type Forcas = Record<(typeof FORCAS)[number] | 'limite', Float32Array<ArrayBuffer>>;
+
+export interface Limites {
+  forcas: Forcas;
+  idade: Float32Array<ArrayBuffer>;
+  trechos: Trecho[];
+  /** Trecho mais próximo de cada célula, ou −1. */
+  origem: Int32Array;
+  /** Quanto a placa de cada trecho afunda, de 0 a 1. */
+  desce: Float32Array;
+  pares: Par[];
+  encontro: number;
+  abertura: number;
+}
+
+type PedidoDosLimites = Pick<Desenho, 'semente' | 'giros' | 'continentes' | 'n'> & {
+  placas: Placas; raioKm: number; passado?: Pick<Passado, 'idade' | 'pares'> | undefined;
+  /** Forças necessárias em cada célula. Sem a lista, todas: elas custam metade do tempo. */
+  quais?: readonly (typeof FORCAS)[number][];
+};
+
+/** Encontro de placas: forças em cada célula, e idade do fundo do mar quando ela ainda não é conhecida. */
+export function* calcularLimites({ placas, giros, continentes, n, semente, raioKm, passado, quais = FORCAS }: PedidoDosLimites): Tarefa<Limites> {
+  const total = totalDeCelulas(n), d = tabelas.direcoes(n), viz = tabelas.vizinhas(n);
   const vazio = () => new Float32Array(total);
-
-  const costa = distanciaDaCosta(o.continentes, n, raioKm);
-  yield 0.2;
-
-  const campos = {
-    costa, limite: vazio().fill(20_000), sobe: vazio(), desce: vazio(), colide: vazio(),
-    largo: vazio(), abre: vazio(), fundo: vazio(),
-  };
-  const ruido = criarRuido(criarSorteio(o.semente, 'relevo/idade'));
-  let idade = vazio();
+  const forcas: Forcas = { limite: vazio().fill(20_000), sobe: vazio(), desce: vazio(), colide: vazio(), largo: vazio(), abre: vazio() };
   let encontro = 0, abertura = 0;
+  let terra = Float32Array.from(continentes);
+  for (let volta = 0; volta < 5; volta++) terra = media(terra, viz);
+  const trechos = acharTrechos(placas, giros, terra, n);
+  yield 0.4;
 
-  const placas = o.crostaUnica ? null : o.placas;
-  if (placas) {
-    let terra = Float32Array.from(o.continentes);
-    for (let volta = 0; volta < 5; volta++) terra = media(terra, viz);
-    const trechos = acharTrechos(placas, o.giros, terra, n);
-    yield 0.4;
-
-    const { origem, distancia } = maisProximo(trechos, placas, n, raioKm, () => true);
+  const { origem, distancia } = maisProximo(trechos, placas, n, raioKm, () => true);
+  let idade: Float32Array<ArrayBuffer>;
+  if (passado) idade = new Float32Array(passado.idade);
+  else {
+    idade = vazio();
+    const ruido = criarRuido(criarSorteio(semente, 'relevo/idade'));
     const dorsais = maisProximo(trechos, placas, n, raioKm, (t) =>
       -t.fecha > MAR.aberturaMinima && Math.min(t.minha, t.dela) < 0.5);
     for (let k = 0; k < total; k++) {
@@ -114,62 +156,89 @@ export function* calcularCampos(o: Desenho): Tarefa<ResultadoDosCampos> {
       idade[k] = limitar(Math.min(pelaDorsal, semDorsal), 0, MAR.idadeMaxima);
     }
     for (let volta = 0; volta < 2; volta++) idade = media(idade, viz);
-    yield 0.6;
+  }
+  yield 0.6;
 
-    // Cada par de placas tem a própria história: há quanto tempo se encontra e qual afunda.
-    const pares = new Map<string, { tempo: number; idades: [number, number] }>();
-    const par = (t: Trecho) => {
-      const eu = placas[t.celula]!, menor = eu < t.outra;
-      const chave = menor ? `${eu}-${t.outra}` : `${t.outra}-${eu}`;
-      let p = pares.get(chave);
-      if (!p) {
-        const s = criarSorteio(o.semente, `relevo/par/${chave}`);
-        pares.set(chave, (p = { tempo: s.entre(MONTANHAS.tempoMinimo, MONTANHAS.tempoMaximo), idades: [0, 0] }));
-      }
-      return { p, menor };
+  // Cada par de placas tem a própria história: há quanto tempo se encontra e qual afunda.
+  const pares = new Map<number, Par & { idades: [number, number]; novo: boolean }>();
+  for (const p of passado?.pares ?? []) pares.set(p.a * 256 + p.b, { ...p, idades: [0, 0], novo: false });
+  const encostam = new Set<number>();
+  const par = (t: Trecho) => {
+    const eu = placas[t.celula]!, a = Math.min(eu, t.outra), b = Math.max(eu, t.outra), chave = a * 256 + b;
+    let p = pares.get(chave);
+    if (!p) {
+      const tempo = passado ? 0 : criarSorteio(semente, `relevo/par/${a}-${b}`).entre(MONTANHAS.tempoMinimo, MONTANHAS.tempoMaximo);
+      pares.set(chave, (p = { a, b, tempo, velha: b, idades: [0, 0], novo: true }));
+    }
+    encostam.add(chave);
+    return p;
+  };
+  for (const t of trechos) par(t).idades[placas[t.celula]! < t.outra ? 0 : 1] += idade[t.celula]!;
+  for (const p of pares.values()) if (p.novo) p.velha = p.idades[0] > p.idades[1] ? p.a : p.b;
+  const doTrecho = trechos.map((t) => {
+    encontro = Math.max(encontro, t.fecha);
+    abertura = Math.max(abertura, -t.fecha);
+    const p = par(t), maisVelha = p.velha === placas[t.celula];
+    // A crosta oceânica afunda sob a continental. Entre iguais, afunda a mais velha.
+    const afunda = degrau(0.15, 0.85, 0.5 + 1.2 * (t.dela - t.minha) + (maisVelha ? 0.3 : -0.3));
+    const choque = degrau(0.35, 0.75, t.minha) * degrau(0.35, 0.75, t.dela);
+    const cresce = (alvo: number) => t.fecha <= 0 ? 0
+      : 1 - Math.exp((-MONTANHAS.elevacaoPorMa * (t.fecha / 10) * p.tempo) / alvo);
+    const subducao = cresce(MONTANHAS.mediaSubduccao) * (1 - choque);
+    return {
+      sobe: subducao * (1 - afunda), desce: subducao * afunda,
+      colide: cresce(MONTANHAS.mediaColisao) * choque,
+      largo: 1 - afunda, abre: limitar(-t.fecha / 4, 0, 1),
     };
-    for (const t of trechos) {
-      const { p, menor } = par(t);
-      p.idades[menor ? 0 : 1] += idade[t.celula]!;
-    }
-    const forcas = trechos.map((t) => {
-      encontro = Math.max(encontro, t.fecha);
-      abertura = Math.max(abertura, -t.fecha);
-      const { p, menor } = par(t);
-      const maisVelha = (p.idades[0] > p.idades[1]) === menor;
-      // A crosta oceânica afunda sob a continental. Entre iguais, afunda a mais velha.
-      const afunda = degrau(0.15, 0.85, 0.5 + 1.2 * (t.dela - t.minha) + (maisVelha ? 0.3 : -0.3));
-      const choque = degrau(0.35, 0.75, t.minha) * degrau(0.35, 0.75, t.dela);
-      const cresce = (alvo: number) => t.fecha <= 0 ? 0
-        : 1 - Math.exp((-MONTANHAS.elevacaoPorMa * (t.fecha / 10) * p.tempo) / alvo);
-      const subducao = cresce(MONTANHAS.mediaSubduccao) * (1 - choque);
-      return {
-        sobe: subducao * (1 - afunda), desce: subducao * afunda,
-        colide: cresce(MONTANHAS.mediaColisao) * choque,
-        largo: 1 - afunda, abre: limitar(-t.fecha / 4, 0, 1),
-      };
-    });
-    for (let k = 0; k < total; k++) {
-      const t = origem[k]!;
-      if (t < 0) continue;
-      // O limite passa entre duas células: o centro da mais próxima já fica a meio passo dele.
-      campos.limite[k] = Math.max(0, distancia[k]! - 15);
-      for (const nome of FORCAS) campos[nome][k] = forcas[t]![nome];
-    }
-    for (const nome of FORCAS) campos[nome] = suavizarPorPlaca(campos[nome], placas, viz, 6);
-    for (let k = 0; k < total; k++) campos.fundo[k] = MAR.profundidade(idade[k]!);
+  });
+  if (quais.length) for (let k = 0; k < total; k++) {
+    const t = origem[k]!;
+    if (t < 0) continue;
+    // O limite passa entre duas células: o centro da mais próxima já fica a meio passo dele.
+    forcas.limite[k] = Math.max(0, distancia[k]! - 15);
+    for (const nome of quais) forcas[nome][k] = doTrecho[t]![nome];
+  }
+  for (const nome of quais) forcas[nome] = suavizarPorPlaca(forcas[nome], placas, viz, 6);
+  return {
+    forcas, idade, trechos, origem, desce: Float32Array.from(doTrecho, (f) => f.desce), encontro, abertura,
+    pares: [...encostam].sort((a, b) => a - b).map((c) => pares.get(c)!).map(({ a, b, tempo, velha }) => ({ a, b, tempo, velha })),
+  };
+}
+
+export function* calcularCampos(o: Desenho & { passado?: Passado | undefined }): Tarefa<ResultadoDosCampos> {
+  const { n } = o, total = totalDeCelulas(n), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
+  const d = tabelas.direcoes(n), vazio = () => new Float32Array(total);
+
+  const costa = distanciaDaCosta(o.continentes, n, raioKm);
+  yield 0.2;
+
+  const placas = o.crostaUnica ? null : o.placas;
+  let forcas: Forcas, fundo = vazio(), idade = vazio(), encontro = 0, abertura = 0;
+  if (placas) {
+    const limites = yield* calcularLimites({ ...o, placas, raioKm });
+    ({ forcas, idade, encontro, abertura } = limites);
+    for (let k = 0; k < total; k++) fundo[k] = MAR.profundidade(idade[k]!);
   } else {
+    forcas = { limite: vazio().fill(20_000), sobe: vazio(), desce: vazio(), colide: vazio(), largo: vazio(), abre: vazio() };
+    const ruido = criarRuido(criarSorteio(o.semente, 'relevo/idade'));
     for (let k = 0; k < total; k++)
-      campos.fundo[k] = 4300 + 900 * fractal(ruido, d[3 * k]! * 2, d[3 * k + 1]! * 2, d[3 * k + 2]! * 2, 4);
+      fundo[k] = 4300 + 900 * fractal(ruido, d[3 * k]! * 2, d[3 * k + 1]! * 2, d[3 * k + 2]! * 2, 4);
   }
   yield 0.8;
 
   const marcos = placas ? pontosQuentes(o, placas, costa) : vulcoesECrateras(o, costa);
-  const saida = { n } as Campos;
-  for (const nome of ['costa', 'limite', 'fundo', ...FORCAS] as const) saida[nome] = comMoldura(campos[nome], n);
+  const saida = { n, costa: comMoldura(costa, n), fundo: comMoldura(fundo, n) } as Campos;
+  for (const nome of ['limite', ...FORCAS] as const) saida[nome] = comMoldura(forcas[nome], n);
+  if (o.passado) {
+    const { serra, gasto, bloco, berco } = o.passado;
+    saida.historia = {
+      serra: comMoldura(serra, n), gasto: comMoldura(gasto, n), berco,
+      bloco: Uint8Array.from(tabelas.origemComMoldura(n), (k) => bloco[k]!),
+    };
+  }
   return {
     campos: saida, marcos, encontro, abertura,
-    idade: Uint8Array.from(idade, (v, k) => (o.continentes[k] ? 0 : Math.round(v))),
+    idade: Uint8Array.from(idade, (v, k) => (o.continentes[k] ? 0 : Math.min(255, Math.round(v)))),
   };
 }
 
@@ -248,7 +317,7 @@ function acharTrechos(placas: Placas, giros: readonly Giro[], terra: Float32Arra
       const aproximacao = soma(velocidadeEm(giros[eu]!, lugar), velocidadeEm(giros[outra]!, lugar), -1);
       const terraEm = (s: number) => terra[celulaDaDirecao(n, ...soma(lugar, rumo, s * 1.6 * passo))]!;
       trechos.push({
-        celula: k, lugar, outra, fecha: ponto(aproximacao, rumo), minha: terraEm(-1), dela: terraEm(1),
+        celula: k, eu, lugar, rumo, outra, fecha: ponto(aproximacao, rumo), minha: terraEm(-1), dela: terraEm(1),
       });
     }
   return trechos;

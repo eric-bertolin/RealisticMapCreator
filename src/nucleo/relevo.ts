@@ -6,6 +6,7 @@
 import { NUMEROS_POR_MARCO, type Campos, type Marcos } from './campos';
 import { MAR, MONTANHAS, RAIO_DA_TERRA_KM } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
+import { aplicar } from './giros';
 import { criarAmostra, direcaoDaCelula, ler, localizar } from './grade';
 import { criarRuido, cristas, fractal } from './ruido';
 import { criarSorteio } from './sorteio';
@@ -36,7 +37,8 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
   const porGravidade = 1 / (o.gravidade ?? 1), raioKm = RAIO_DA_TERRA_KM * (o.raio ?? 1);
   const teto = MONTANHAS.maxima * porGravidade;
   const saida = new Float32Array(n * n);
-  const d: [number, number, number] = [0, 0, 0], amostra = criarAmostra();
+  const d: [number, number, number] = [0, 0, 0], amostra = criarAmostra(), lisa = criarAmostra();
+  const h0 = c.historia, aqui = { costa: 0, h: 0 }, quais = new Int32Array(9), pesos = new Float64Array(9);
 
   for (let bj = 0; bj < n; bj += LADO_DO_BLOCO) {
     for (let bi = 0; bi < n; bi += LADO_DO_BLOCO) {
@@ -45,31 +47,10 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
         for (let i = bi; i < Math.min(n, bi + LADO_DO_BLOCO); i++) {
           direcaoDaCelula(n, face, i, j, d);
           const [x, y, z] = d;
-
-          // Entorta um pouco a leitura, para os limites não mostrarem os quadrados da grade média.
-          const forca = 0.011;
-          localizar(c.n,
-            x + forca * fractal(torcao, x * 11 + 3, y * 11, z * 11, 3),
-            y + forca * fractal(torcao, x * 11, y * 11 + 17, z * 11, 3),
-            z + forca * fractal(torcao, x * 11, y * 11, z * 11 + 29, 3), amostra);
-
-          let costa = ler(c.costa, amostra);
-          if (Math.abs(costa) < 120) costa += 42 * fractal(forma, x * 18, y * 18, z * 18, 6);
-          const limite = ler(c.limite, amostra);
-          const abre = ler(c.abre, amostra), sobe = ler(c.sobe, amostra), desce = ler(c.desce, amostra);
-
-          let h: number;
-          if (costa > 0) {
-            h = alturaDaTerra(x, y, z, costa, limite, abre, sobe);
-          } else {
-            h = -profundidade(x, y, z, -costa, limite, abre, sobe, desce);
-            // Arco de ilhas: vulcões em fila sobre a placa que fica por cima.
-            const arcoDeIlhas = sobe * faixa(limite, 170, 75);
-            if (arcoDeIlhas > 0.02) {
-              const pico = cristas(serra, x * 26 + 9, y * 26, z * 26, 4);
-              h += arcoDeIlhas * (1800 + 5200 * pico * pico);
-            }
-          }
+          if (h0) misturarBlocos(h0.bloco, h0.berco);
+          else formar(x, y, z, null, 0);
+          const { costa } = aqui;
+          let { h } = aqui;
           for (const m of perto) h = somarMarco(h, o.marcos, m, x, y, z, costa > 0, porGravidade, raioKm);
 
           if (costa > 0) h = limitar(h, TERRA_MINIMA, teto);
@@ -80,6 +61,62 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
     yield Math.min(1, (bj + LADO_DO_BLOCO) / n);
   }
   return saida;
+
+  /**
+   * Cada pedaço de crosta leva os próprios detalhes quando anda: o ruído é lido
+   * onde ele estava no começo. Na emenda de dois pedaços, as alturas se misturam.
+   */
+  function misturarBlocos(bloco: Uint8Array, berco: Float64Array): void {
+    localizar(c.n, ...d, lisa);
+    let quantos = 0;
+    for (let q = 0; q < 9; q++) {
+      const b = bloco[lisa.indice[q]!]!;
+      let i = 0;
+      while (i < quantos && quais[i] !== b) i++;
+      if (i === quantos) { quais[quantos++] = b; pesos[i] = 0; }
+      pesos[i]! += lisa.peso[q]!;
+    }
+    let costa = 0, h = 0, soma = 0;
+    for (let i = 0; i < quantos; i++) {
+      const peso = pesos[i]!, inicio = 9 * quais[i]!;
+      if (peso < 0.03) continue;
+      formar(...aplicar(berco, inicio, d), berco, inicio);
+      costa += peso * aqui.costa; h += peso * aqui.h; soma += peso;
+    }
+    aqui.costa = costa / soma; aqui.h = h / soma;
+  }
+
+  /** Altura de um lugar, sem os marcos, em `aqui`. Com `giro`, x, y e z são o lugar da crosta no começo. */
+  function formar(x: number, y: number, z: number, giro: Float64Array | null, i: number): void {
+    // Entorta um pouco a leitura, para os limites não mostrarem os quadrados da grade média.
+    const forca = 0.011;
+    const a = x + forca * fractal(torcao, x * 11 + 3, y * 11, z * 11, 3);
+    const b = y + forca * fractal(torcao, x * 11, y * 11 + 17, z * 11, 3);
+    const e = z + forca * fractal(torcao, x * 11, y * 11, z * 11 + 29, 3);
+    // A transposta da matriz desfaz o giro.
+    if (giro) localizar(c.n, giro[i]! * a + giro[i + 3]! * b + giro[i + 6]! * e,
+      giro[i + 1]! * a + giro[i + 4]! * b + giro[i + 7]! * e, giro[i + 2]! * a + giro[i + 5]! * b + giro[i + 8]! * e, amostra);
+    else localizar(c.n, a, b, e, amostra);
+
+    let costa = ler(c.costa, amostra);
+    if (Math.abs(costa) < 120) costa += 42 * fractal(forma, x * 18, y * 18, z * 18, 6);
+    const limite = ler(c.limite, amostra);
+    const abre = ler(c.abre, amostra), sobe = ler(c.sobe, amostra), desce = ler(c.desce, amostra);
+
+    let h: number;
+    if (costa > 0) {
+      h = alturaDaTerra(x, y, z, costa, limite, abre, sobe);
+    } else {
+      h = -profundidade(x, y, z, -costa, limite, abre, sobe, desce);
+      // Arco de ilhas: vulcões em fila sobre a placa que fica por cima.
+      const arcoDeIlhas = sobe * faixa(limite, 170, 75);
+      if (arcoDeIlhas > 0.02) {
+        const pico = cristas(serra, x * 26 + 9, y * 26, z * 26, 4);
+        h += arcoDeIlhas * (1800 + 5200 * pico * pico);
+      }
+    }
+    aqui.costa = costa; aqui.h = h;
+  }
 
   function alturaDaTerra(
     x: number, y: number, z: number, costa: number, limite: number, abre: number, sobe: number,
@@ -102,9 +139,14 @@ export function* calcularFace(o: PedidoDeFace): Tarefa<Float32Array<ArrayBuffer>
       h += onde * praia * MONTANHAS.antigas * porGravidade * (0.15 + crista);
     }
 
-    // Montanhas dos limites. A largura da faixa varia ao longo dela.
-    const colide = ler(c.colide, amostra), lado = ler(c.largo, amostra);
-    if (colide > 0.01 || sobe > 0.01) {
+    // Montanhas já erguidas. As antigas perdem os picos antes de perder a altura.
+    if (h0) {
+      h += degrau(0, 70, costa) * porGravidade * ler(h0.serra, amostra)
+        * (0.42 + 1.05 * crista * (1 - 0.5 * ler(h0.gasto, amostra)) + 0.15 * colina);
+    }
+    // Sem história, as dos limites. A largura da faixa varia ao longo dela.
+    const colide = h0 ? 0 : ler(c.colide, amostra), lado = h0 ? 0 : ler(c.largo, amostra);
+    if (!h0 && (colide > 0.01 || sobe > 0.01)) {
       const l = limite / (1 + 0.45 * fractal(torcao, x * 5 + 60, y * 5, z * 5, 3));
       const alcance = mistura(260, 950, lado);
       const choque = colide * degrau(-160, 70, l) * (1 - degrau(alcance * 0.45, alcance, l));

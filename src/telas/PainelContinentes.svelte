@@ -78,7 +78,7 @@
   <button type="button" class="principal" disabled={sessao.sorteando} onclick={() => sessao.sortearContinentes()}>
     <Dado />{t.sortear}
   </button>
-  <button type="button" disabled={!e.continentes}
+  <button type="button" disabled={!e.continentes || e.momento > 0}
     onclick={() => sessao.aplicar(textos.acoes.limparContinentes, { continentes: null })}>{t.limpar}</button>
 </div>
 

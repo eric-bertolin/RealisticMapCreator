@@ -12,7 +12,7 @@ function exemplo() {
   const save = criarSave('Galáxia de teste');
   save.sistemas.push({
     id: 's', nome: 'Sistema', estrela: { massa: 0.8, idade: 6, metais: 0.1, criada: true }, planetas: [{
-      id: 'p', nome: 'Planeta', semente: 'abc', versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 10,
+      id: 'p', nome: 'Planeta', semente: 'abc', versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 10, gerado: true, refazerAte: null,
       corpo: { ...TERRA_DE_HOJE, massa: 2, criado: true },
       desenho: {
         n: 4, crostaUnica: false, quantidadeDePlacas: 8, agua: 1, ilhas: true, giros: [[0, 4, 0]],
@@ -67,6 +67,16 @@ describe('arquivo do save', () => {
     expect(sistema!.estrela).toEqual({ ...SOL, criada: true });
     expect(sistema!.planetas[0]!.corpo).toEqual({ ...TERRA_DE_HOJE, criado: true });
     expect(sistema!.planetas[0]!.desenho).toEqual(save.sistemas[0]!.planetas[0]!.desenho);
+  });
+
+  it('abre um save da versão 3, que só tinha o momento do desenho', () => {
+    const { save, blocos } = exemplo();
+    const antigo = structuredClone(save) as { versaoDoFormato: number; sistemas: { planetas: { gerado?: unknown; refazerAte?: unknown }[] }[] };
+    antigo.versaoDoFormato = 3;
+    delete antigo.sistemas[0]!.planetas[0]!.gerado;
+    delete antigo.sistemas[0]!.planetas[0]!.refazerAte;
+    const aberto = deArquivo(paraArquivo(antigo as never, blocos));
+    expect(aberto.save).toEqual(save);
   });
 
   it('recusa arquivos estranhos, incompletos ou de versão mais nova', () => {

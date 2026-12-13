@@ -13,7 +13,7 @@
   const t = textos.mundo;
 
   const c = $derived(sessao.corpo), m = $derived(sessao.mundo), temperatura = $derived(sessao.termometro);
-  const limites = $derived(limitesDoCorpo(c, sessao.dados, sessao.soEarthlike));
+  const limites = $derived(limitesDoCorpo(c, sessao.dadosDoInicio, sessao.soEarthlike));
 
   const mudar = (nome: Medida, valor: number): Corpo =>
     (GASES as readonly string[]).includes(nome) ? mudarGas(c, nome as Gas, valor) : { ...c, [nome]: valor };

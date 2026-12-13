@@ -232,6 +232,126 @@ test('mostra as camadas do clima no globo e no mapa, e o clima do lugar clicado'
   expect(await imagem()).not.toBe(comVida);
 });
 
+const momento = (page: Page) => page.locator('[data-momento]').getAttribute('data-momento').then(Number);
+const imagemDoGlobo = async (page: Page) =>
+  (await page.screenshot({ clip: { x: 300, y: 100, width: 950, height: 900 } })).toString('base64');
+/** Espera a geração pedida pela linha do tempo acabar. */
+const refeito = async (page: Page) => {
+  await aba(page, 'Relevo').click();
+  await expect(botao(page, 'Ver clima e biomas')).toBeVisible({ timeout: 40_000 });
+};
+
+test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ page }, info) => {
+  test.setTimeout(240_000);
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  const comeco = await page.locator('[data-resumo]').innerText();
+  await aba(page, 'Tempo').click();
+  expect(await momento(page)).toBe(0);
+  await page.screenshot({ path: info.outputPath('tempo-0.png') });
+  await page.evaluate(() => {
+    const w = window as unknown as { pior: number };
+    w.pior = 0;
+    let antes = performance.now();
+    setInterval(() => { const t = performance.now(); w.pior = Math.max(w.pior, t - antes); antes = t; }, 5);
+  });
+  await page.locator('#salto').selectOption('500');
+  await botao(page, 'Avançar no tempo').click();
+  await expect(medida(page, 'avanco')).toBeVisible({ timeout: 90_000 });
+  const avanco = await numero(page, 'avanco'), trava = Math.round(await page.evaluate(() => (window as unknown as { pior: number }).pior));
+  expect(await momento(page)).toBe(500);
+  await refeito(page);
+  console.log(JSON.stringify({ avancar500Ma: avanco, trava }));
+  expect(avanco).toBeLessThan(40);
+  const fim = await page.locator('[data-resumo]').innerText();
+  expect(fim).not.toBe(comeco);
+  await aba(page, 'Tempo').click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('tempo-500.png') });
+
+  // Fechar e abrir: o mesmo planeta, no mesmo momento.
+  await page.waitForTimeout(600);
+  await salvo(page);
+  const tamanho = await page.evaluate(async () => Math.round(((await navigator.storage.estimate()).usage ?? 0) / 1e6));
+  await page.reload();
+  await refeito(page);
+  expect(await page.locator('[data-resumo]').innerText()).toBe(fim);
+
+  // Arrastar mostra os continentes andando; soltar leva até lá.
+  await aba(page, 'Tempo').click();
+  const espera = await page.evaluate(async () => {
+    const c = document.querySelector<HTMLInputElement>('#momento')!, inicio = performance.now();
+    c.value = '250';
+    c.dispatchEvent(new Event('input', { bubbles: true }));
+    while (document.querySelector('[data-momento]')!.getAttribute('data-momento') !== '250') await new Promise((r) => setTimeout(r, 5));
+    return Math.round(performance.now() - inicio);
+  });
+  console.log(JSON.stringify({ abrirFotoMs: espera, bancoMB: tamanho }));
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: info.outputPath('tempo-250-desenho.png') });
+  await page.locator('#momento').dispatchEvent('change');
+  await refeito(page);
+
+  // Mudar o passado avisa. Recusar não muda nada; aceitar apaga o que vem depois.
+  await aba(page, 'Continentes').click();
+  const antes = await mar(page);
+  await arrastar(page, [[-150, 0], [150, 0]]);
+  await expect(page.getByRole('dialog')).toContainText('500 milhões');
+  await page.screenshot({ path: info.outputPath('tempo-aviso.png') });
+  await botao(page, 'Manter como está').click();
+  expect(await mar(page)).toBe(antes);
+  await page.locator('#tamanho').fill('4000');
+  await arrastar(page, [[-200, 0], [200, 0]]);
+  await botao(page, 'Mudar').click();
+  expect(await mar(page)).not.toBe(antes);
+  await aba(page, 'Tempo').click();
+  await expect(page.locator('#momento')).toHaveAttribute('max', '250');
+  await expect(page.locator('[data-aviso="refazer"]')).toBeVisible();
+  await page.waitForTimeout(400);
+  const editado = await imagemDoGlobo(page);
+  await botao(page, 'Desfazer').click();
+  await expect(page.locator('#momento')).toHaveAttribute('max', '500');
+  await botao(page, 'Refazer').click();
+  await page.waitForTimeout(400);
+  expect(await imagemDoGlobo(page)).toBe(editado);
+
+  await page.locator('#salto').selectOption('10');
+  await botao(page, 'Avançar no tempo').click();
+  await expect.poll(() => momento(page), { timeout: 20_000 }).toBe(260);
+  await refeito(page);
+  await aba(page, 'Tempo').click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('tempo-260-editado.png') });
+
+  // O começo continua igual ao que o usuário desenhou.
+  await botao(page, 'Voltar ao começo').click();
+  await refeito(page);
+  expect(await page.locator('[data-resumo]').innerText()).toBe(comeco);
+});
+
+test('cancelar o avanço guarda o que já foi feito, e a crosta única só envelhece', async ({ page }) => {
+  await sortearTudo(page);
+  await aba(page, 'Tempo').click();
+  await page.locator('#salto').selectOption('500');
+  await botao(page, 'Avançar no tempo').click();
+  await expect.poll(() => page.locator('progress').first().getAttribute('value').then(Number), { timeout: 30_000 }).toBeGreaterThan(0.15);
+  await botao(page, 'Cancelar').click();
+  await expect.poll(() => momento(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  expect(await momento(page)).toBeLessThan(500);
+
+  // Trocar o tipo de crosta vale desde o começo.
+  await aba(page, 'Placas').click();
+  await page.getByRole('radio', { name: 'Crosta única', exact: true }).check({ force: true });
+  await botao(page, 'Mudar').click();
+  await aba(page, 'Tempo').click();
+  expect(await momento(page)).toBe(0);
+  await page.locator('#salto').selectOption('1000');
+  await botao(page, 'Avançar no tempo').click();
+  await expect.poll(() => momento(page), { timeout: 30_000 }).toBe(1000);
+  await expect(page.locator('[data-dados-do-tempo]')).toContainText('5,6 bilhões');
+});
+
 const nivel = (page: Page, nome: string) => page.locator(`[data-parecer="${nome}"]`).getAttribute('data-nivel');
 const media = (page: Page) => page.locator('[data-media]').getAttribute('data-media').then(Number);
 /** Leva um controle a uma posição de 0 a 1000. */

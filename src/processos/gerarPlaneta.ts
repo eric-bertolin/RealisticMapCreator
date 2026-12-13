@@ -9,7 +9,7 @@ import type { CondicoesDoPlaneta } from '../nucleo/constantes';
 import { GRADE_FINA, GRADE_MEDIA } from '../nucleo/grade';
 import { Processador } from './processador';
 import { buscarTabelas } from './radiacao';
-import type { ClimaParaTela, RelevoParaTela } from './tarefas';
+import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from './tarefas';
 
 export class Equipe {
   #membros: Processador[];
@@ -38,7 +38,7 @@ export interface Acompanhar {
 const FACES = [0, 1, 2, 3, 4, 5], MESES = Array.from({ length: 12 }, (_, m) => m);
 
 export async function gerarPlaneta(
-  equipe: Equipe, desenho: Desenho, condicoes: CondicoesDoPlaneta, { sinal, aoProgredir, aoTerPrevia, aoTerRelevo }: Acompanhar,
+  equipe: Equipe, desenho: Desenho & { momento: MomentoSalvo | null; restante: number }, condicoes: CondicoesDoPlaneta, { sinal, aoProgredir, aoTerPrevia, aoTerRelevo }: Acompanhar,
 ): Promise<{ campos: ResultadoDosCampos; relevo: RelevoParaTela; clima: ClimaParaTela }> {
   // Parte de cada etapa no tempo total, medida no notebook de referência.
   const pesos = { formas: 0.2, base: 0.25, chuva: 0.2, rios: 0.2, superficie: 0.15 };
@@ -49,10 +49,10 @@ export async function gerarPlaneta(
   };
   const tabelas = buscarTabelas();
   tabelas.catch(() => {}); // o erro aparece onde o resultado é esperado
-  const { semente, ilhas } = desenho, { raio, gravidade } = condicoes;
+  const { semente, ilhas, restante } = desenho, { raio, gravidade } = condicoes;
   const campos = await equipe.principal.executar('campos', { ...desenho, raio, gravidade }, { sinal });
 
-  const formas = async (n: number, aviso?: (valor: number) => void): Promise<Float32Array> => {
+  const formas = async (n: number, aviso?: (valor: number) => void): Promise<Float32Array<ArrayBuffer>> => {
     const avancos = new Float64Array(6), altura = new Float32Array(6 * n * n);
     await Promise.all(FACES.map(async (face) => {
       altura.set(await equipe.proximo().executar('face', { semente, ilhas, ...campos, n, face, raio, gravidade }, {
@@ -85,7 +85,7 @@ export async function gerarPlaneta(
   };
 
   const previa = formas(GRADE_MEDIA).then(async (altura) => {
-    const r = await equipe.proximo().executar('rios', { semente, altura, n: GRADE_MEDIA, raio }, { sinal });
+    const r = await equipe.proximo().executar('rios', { semente, restante, altura, n: GRADE_MEDIA, raio }, { sinal });
     aoTerPrevia(r);
     return r;
   });
@@ -95,7 +95,7 @@ export async function gerarPlaneta(
   ]);
   const n = GRADE_FINA, { temperatura } = c.ar;
   const relevo = await equipe.principal.executar('rios',
-    { semente, altura, n, raio, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes } },
+    { semente, restante, altura, n, raio, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes } },
     { sinal, aoProgredir: (v) => avisar('rios', v) });
   avisar('rios', 1);
   aoTerRelevo(relevo);

@@ -9,6 +9,9 @@ const parteDoAr = (v: number) => (v < 0.001 ? `${numero(v * 1e6, v < 1e-5 ? 1 : 
 const tempo = (bilhoes: number): string =>
   bilhoes > 1000 ? 'mais de 1 trilhão de anos' : bilhoes >= 1 ? `${numero(bilhoes, 1)} bilhões de anos`
   : bilhoes >= 0.001 ? `${numero(bilhoes * 1000)} milhões de anos` : 'menos de 1 milhão de anos';
+/** A partir de milhões de anos. */
+const milhoes = (v: number): string =>
+  v < 1000 ? `${numero(v)} milhões de anos` : `${numero(v / 1000, 2)} ${v < 2000 ? 'bilhão' : 'bilhões'} de anos`;
 /** Horas, dias ou anos da Terra. */
 const duracao = (horas: number): string =>
   horas < 72 ? `${numero(horas, 1)} h` : horas < 700 * 24 ? `${numero(horas / 24, horas < 2400 ? 1 : 0)} dias` : `${numero(horas / 8766, 1)} anos`;
@@ -18,7 +21,7 @@ export const pt = {
   nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta' },
   planeta: {
     nome: 'Planeta',
-    etapas: { estrela: 'Estrela', planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima' },
+    etapas: { estrela: 'Estrela', planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
@@ -41,7 +44,36 @@ export const pt = {
     unirPlacas: 'juntar placas', limparPlacas: 'apagar placas', movimento: 'movimento da placa',
     sortearMovimentos: 'sortear movimentos', terra: 'desenhar terra', mar: 'apagar terra',
     sortearContinentes: 'sortear continentes', limparContinentes: 'apagar continentes',
-    quantidade: 'quantidade de placas', agua: 'água do planeta', ilhas: 'ilhas vulcânicas', semente: 'semente', novo: 'novo planeta',
+    quantidade: 'quantidade de placas', agua: 'água do planeta', ilhas: 'ilhas vulcânicas', semente: 'semente', novo: 'novo planeta', avancar: 'avançar no tempo',
+  },
+  tempo: {
+    momento: 'Momento', idade: (v: number) => (v ? `${milhoes(v)} depois` : 'Começo'), curto: (v: number) => `${numero(v)} Ma`, duracao: milhoes,
+    noAlto: (v: number) => `${milhoes(v)} depois do começo`,
+    comeco: 'Voltar ao começo', passar: 'Passar', parar: 'Parar',
+    salto: 'Avançar em', avancar: 'Avançar no tempo', calculando: 'Movendo as placas',
+    cancelar: 'Cancelar', cancelarAjuda: 'Ao cancelar, fica o que já foi calculado.',
+    ajuda: 'As placas andam, os continentes se juntam e se separam, e a estrela e o ar envelhecem. Dá para voltar até o começo.',
+    ajudaCrostaUnica: 'Sem placas móveis, os continentes ficam no lugar. A estrela, o ar e a água envelhecem.',
+    faltaDesenho: 'Desenhe ou sorteie as placas e os continentes antes de avançar no tempo.',
+    semPlaneta: 'Gere o planeta uma vez, na etapa Relevo, para ele ser refeito a cada momento. Antes disso, só o desenho aparece.',
+    mudou: 'Você mudou o passado, e o que vinha depois foi apagado.', refazer: (v: number) => `Recalcular até ${milhoes(v)}`,
+    estrelaAcabou: 'A estrela já passou do fim da vida. O programa ainda não mostra o que acontece depois.',
+    longe: 'Tão longe do desenho, este é só um dos futuros possíveis, não uma previsão.',
+    dados: 'Neste momento', estrela: 'Idade da estrela', luz: 'Luz recebida', agua: 'Água que resta', placas: 'Placas',
+    resta: (v: number) => (v >= 0.9995 ? 'toda' : v < 0.0005 ? 'nenhuma' : `${numero(v * 100, 1)}%`),
+    eventos: 'O que aconteceu', tipos: { colisao: 'Continentes se juntaram', separacao: 'Continente se partiu', sumiu: 'Placa desapareceu' },
+    levou: 'Cálculo do movimento:', erro: 'Não foi possível calcular esse momento.',
+    pergunta: 'Mudar o passado?',
+    perde: {
+      depois: (momento: number, ate: number) =>
+        `${momento ? `A mudança vale a partir de ${milhoes(momento)}` : 'A mudança vale desde o começo'}. A história seguinte, até ${milhoes(ate)}, será apagada e pode ser recalculada.`,
+      tudo: (_: number, ate: number) =>
+        `Essa escolha vale desde o começo. O planeta volta ao começo, e a história até ${milhoes(ate)} será apagada. Depois dá para recalcular.`,
+    },
+    daParaDesfazer: 'Desfazer traz a história de volta enquanto esta página estiver aberta.',
+    mudar: 'Mudar', manter: 'Manter como está',
+    valeNoComeco: (v: number) => `Os controles valem para o começo. Os dados calculados são de ${milhoes(v)} depois.`,
+    editando: (v: number) => `Você está mudando o planeta de ${milhoes(v)} depois do começo.`,
   },
   estrela: {
     soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado a estrelas que permitem água líquida e vida.',

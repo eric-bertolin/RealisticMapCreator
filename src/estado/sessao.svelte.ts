@@ -5,6 +5,7 @@
 import type { Armazenamento } from '../armazenamento/banco';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import { faixaDeMar, parteDeMar } from '../nucleo/continentes';
+import { lerIdade } from '../nucleo/envelhecer';
 import { ajustarEstrela, avaliarEstrela, calcularEstrela, sortearEstrela, type Estrela } from '../nucleo/estrela';
 import {
   ajustarCorpo, avaliarHumanos, avaliarVida, calcularMundo, condicoesDe, incertezas, mudarGas, sortearCorpo, type Corpo, type Situacao,
@@ -15,16 +16,29 @@ import { criarSorteio } from '../nucleo/sorteio';
 import { Equipe, gerarPlaneta } from '../processos/gerarPlaneta';
 import { foiCancelado, Processador } from '../processos/processador';
 import { buscarTabelas } from '../processos/radiacao';
-import type { ClimaParaTela, RelevoParaTela } from '../processos/tarefas';
+import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from '../processos/tarefas';
 import { textos } from '../textos';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import {
-  Conversor, condicoesDasEscolhas, escolhasIniciais, mesmoRelevo, novaSemente, paraDesenho, trocarEstrela, type Escolhas, type Foto,
+  Conversor, condicoesDasEscolhas, envelhecidos, escolhasIniciais, instanteDe, mapasDe, mapasDoInicio, mesmoRelevo, mudarEscolhas, novaSemente,
+  paraDesenho, trocarEstrela, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
 } from './planeta';
 
 const ESPERA_PARA_SALVAR_MS = 400;
 /** Parte de terra suposta enquanto não há continentes: a da Terra. */
 const TERRA_SUPOSTA = 0.29;
+
+/** Saltos maiores guardam menos fotos. Em milhões de anos. */
+const SALTO_COM_TODAS = 500, ENTRE_FOTOS = [10, 50] as const;
+/** Cada pedaço do avanço é um pedido: ao cancelar, os que já terminaram ficam. */
+const PEDACO = 50;
+
+/** Uma mudança no passado que apaga o que vem depois espera a resposta do usuário. */
+export interface Pergunta { perde: 'depois' | 'tudo'; momento: number; ate: number; aceitar(): void }
+
+const momentoSalvo = (i: Pick<Instante, 'estado' | 'edicao'> | null): MomentoSalvo | null => i?.estado ? {
+  estado: i.estado, edicao: i.edicao?.placas ? { placas: i.edicao.placas, giros: i.edicao.giros, continentes: i.edicao.continentes } : null,
+} : null;
 
 /** Segundos desde o pedido até cada parte aparecer. */
 type Tempos = Record<'previa' | 'relevo' | 'completo', number | null>;
@@ -54,6 +68,13 @@ export class Sessao {
   estimativa = $state.raw<Estimativa | null>(null);
   ajustandoCo2 = $state(false);
 
+  pergunta = $state.raw<Pergunta | null>(null);
+  /** Progresso do avanço no tempo, de 0 a 1, e segundos que o último levou. */
+  avanco = $state<number | null>(null);
+  tempoDoAvanco = $state<number | null>(null);
+  /** Momento visto enquanto o controle do tempo é arrastado. */
+  visto = $state.raw<(Mapas & { momento: number }) | null>(null);
+
   #linha = new LinhaDeAcoes<Escolhas>(this.escolhas);
   #equipe = new Equipe();
   #armazenamento: Armazenamento;
@@ -68,21 +89,28 @@ export class Sessao {
   relevoAtual = $derived(this.#origem !== null && mesmoRelevo(this.#origem.escolhas, this.escolhas));
   podeGerar = $derived(paraDesenho(this.escolhas) !== null);
 
+  /** O que está nos controles: vale para o começo. */
   estrela = $derived(this.rascunhoDaEstrela ?? this.escolhas.estrela);
   corpo = $derived(this.rascunhoDoCorpo ?? this.escolhas.corpo);
-  dados = $derived(calcularEstrela(this.estrela));
-  parecerDaEstrela = $derived(avaliarEstrela(this.estrela, this.dados));
-  mundo = $derived(calcularMundo(this.corpo, this.estrela, this.dados));
-  condicoes = $derived(condicoesDe(this.corpo, this.dados, this.mundo));
-  incertezas = $derived(incertezas(this.condicoes, this.corpo.metano));
+  dadosDoInicio = $derived(calcularEstrela(this.estrela));
   #arrastando = $derived(this.rascunhoDaEstrela !== null || this.rascunhoDoCorpo !== null);
+  #naTela = $derived(this.visto ? { ...this.escolhas, momento: this.visto.momento } : this.escolhas);
+  /** A estrela e o planeta no momento da tela. Mexer nos controles volta ao começo. */
+  hoje = $derived(this.#arrastando ? { estrela: this.estrela, corpo: this.corpo, restante: 1 } : envelhecidos(this.#naTela));
+  dados = $derived(calcularEstrela(this.hoje.estrela));
+  parecerDaEstrela = $derived(avaliarEstrela(this.hoje.estrela, this.dados));
+  mundo = $derived(calcularMundo(this.hoje.corpo, this.hoje.estrela, this.dados));
+  condicoes = $derived(condicoesDe(this.hoje.corpo, this.dados, this.mundo));
+  incertezas = $derived(incertezas(this.condicoes, this.hoje.corpo.metano));
+  instante = $derived(instanteDe(this.#naTela));
+  ultimo = $derived(ultimoMomento(this.escolhas));
   /** O clima completo vale mais que a estimativa, quando é deste planeta. */
-  climaAtual = $derived(this.relevoAtual && !this.#arrastando ? this.clima : null);
+  climaAtual = $derived(this.relevoAtual && !this.#arrastando && !this.visto ? this.clima : null);
   termometro = $derived(this.climaAtual?.resumo.termometro ?? this.estimativa);
   agua = $derived(this.climaAtual?.resumo.agua ?? this.estimativa?.agua ?? 'liquida');
   #situacao = $derived<Situacao>({
-    corpo: this.corpo, estrela: this.estrela, dados: this.dados, mundo: this.mundo,
-    agua: this.escolhas.agua, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro,
+    corpo: this.hoje.corpo, estrela: this.hoje.estrela, dados: this.dados, mundo: this.mundo,
+    agua: this.escolhas.agua * this.hoje.restante, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro,
   });
   vida = $derived(avaliarVida(this.#situacao, this.parecerDaEstrela.permite));
   humanos = $derived(avaliarHumanos(this.#situacao));
@@ -93,6 +121,10 @@ export class Sessao {
   #estimando = false;
   #proxima: { condicoes: Sessao['condicoes']; terra: number } | null = null;
   #busca: AbortController | undefined;
+  #avancando: AbortController | undefined;
+  /** Mapas das fotos já abertas. Sem isto, voltar a um momento daria outros objetos, e o planeta pareceria ter mudado. */
+  #mapas = new WeakMap<Uint8Array, Promise<Mapas>>();
+  #pedido = 0;
 
   constructor(armazenamento: Armazenamento) { this.#armazenamento = armazenamento; }
 
@@ -106,7 +138,7 @@ export class Sessao {
       // O usuário pode ter começado a desenhar enquanto o banco abria.
       if (!lido || this.#linha.paraDesfazer) return false;
       this.#conversor = conversor;
-      this.#linha = new LinhaDeAcoes(lido.escolhas);
+      this.#linha = new LinhaDeAcoes(lido.momento ? await this.#noMomento(lido.escolhas, lido.momento) : lido.escolhas);
       this.#mostrarAtual();
       this.salvamento = 'salvo';
       this.formulasMudaram = lido.relevo && lido.formulasAntigas;
@@ -118,10 +150,140 @@ export class Sessao {
     }
   }
 
+  /** Se a mudança apaga parte da história, espera a confirmação do usuário. */
   aplicar(acao: string, mudancas: Partial<Escolhas>): void {
-    this.#linha.aplicar(acao, { ...this.escolhas, ...mudancas });
+    const { novas, perde } = mudarEscolhas(this.escolhas, mudancas), { momento } = this.escolhas;
+    if (perde === 'nada') this.#registrar(acao, novas);
+    else this.pergunta = { perde, momento, ate: this.ultimo, aceitar: () => { this.pergunta = null; this.#registrar(acao, novas); } };
+  }
+
+  /** A mudança não vale: os painéis e o globo voltam ao que estava salvo. */
+  recusar(): void {
+    this.pergunta = null;
+    this.escolhas = { ...this.escolhas };
+  }
+
+  #registrar(acao: string, escolhas: Escolhas): void {
+    this.#linha.aplicar(acao, escolhas);
     this.#aposMudar();
   }
+
+  /** Mapas de um momento que já tem foto. */
+  #mapasEm(e: Escolhas, momento: number): Promise<Mapas> {
+    const foto = e.fotos.find((f) => f.momentoMa === momento), inicio = mapasDoInicio(e);
+    if (!foto) return Promise.resolve(inicio);
+    const { edicao, estado, giros } = foto;
+    if (edicao) return Promise.resolve(mapasDe(edicao));
+    if (!estado) return Promise.resolve(inicio);
+    let mapas = this.#mapas.get(estado);
+    if (!mapas) {
+      mapas = this.#equipe.proximo().executar('abrirFoto', { estado }).then((m) => ({ ...m, giros }));
+      mapas.catch(() => this.#mapas.delete(estado));
+      this.#mapas.set(estado, mapas);
+    }
+    return mapas;
+  }
+
+  async #noMomento(e: Escolhas, momento: number): Promise<Escolhas> {
+    return { ...e, ...await this.#mapasEm(e, momento), momento, inicio: momento ? mapasDoInicio(e) : null };
+  }
+
+  /** Foto mais próxima de um momento qualquer. */
+  #fotoPerto(momento: number): number {
+    return [0, ...this.escolhas.fotos.map((f) => f.momentoMa)].reduce((a, b) => (Math.abs(b - momento) < Math.abs(a - momento) ? b : a));
+  }
+
+  /** Mostra os continentes de um momento, sem sair do que está aberto. Só o último pedido aparece. */
+  async espiar(momento: number): Promise<void> {
+    const alvo = this.#fotoPerto(momento), pedido = ++this.#pedido;
+    try {
+      const mapas = await this.#mapasEm(this.escolhas, alvo);
+      if (pedido === this.#pedido) this.visto = { ...mapas, momento: alvo };
+    } catch (e) {
+      if (!foiCancelado(e)) this.erro = textos.tempo.erro;
+    }
+  }
+
+  /** Vai até um momento que já existe. Se o planeta já tinha sido gerado, ele é refeito lá. */
+  async irPara(momento: number): Promise<void> {
+    const e = this.escolhas, alvo = this.#fotoPerto(momento), pedido = ++this.#pedido;
+    try {
+      if (alvo !== e.momento) {
+        const novas = await this.#noMomento(e, alvo);
+        if (pedido !== this.#pedido || e !== this.escolhas) return;
+        this.#linha.substituir(novas);
+        this.#aposMudar();
+      }
+      this.visto = null;
+      if (this.relevo && !this.relevoAtual) void this.gerar();
+    } catch (erro) {
+      this.visto = null;
+      if (!foiCancelado(erro)) this.erro = textos.tempo.erro;
+    }
+  }
+
+  /** Avança a partir do momento da tela. O que já existe é reaproveitado. */
+  async avancar(salto: number): Promise<void> {
+    const e = this.escolhas, alvo = e.momento + salto, de = ultimoMomento(e), inicio = mapasDoInicio(e);
+    if (alvo <= de) {
+      // Com fotos espaçadas, o salto pode cair entre duas: vale a seguinte.
+      await this.irPara(e.fotos.find((f) => f.momentoMa >= alvo)!.momentoMa);
+      return;
+    }
+    const desenho = paraDesenho({ ...e, ...inicio });
+    if (!desenho || this.avanco !== null) return;
+    this.cancelar();
+    const meu = (this.#avancando = new AbortController()), antes = performance.now();
+    this.erro = '';
+    this.avanco = 0;
+    this.tempoDoAvanco = null;
+    this.visto = null;
+    const cada = ENTRE_FOTOS[salto > SALTO_COM_TODAS ? 1 : 0], terra = 1 - parteDeMar(desenho.continentes, GRADE_MEDIA);
+    const { estrela, corpo, crostaUnica } = e, raio = calcularMundo(corpo, estrela, calcularEstrela(estrela)).raio;
+    let anterior: Pick<Instante, 'estado' | 'edicao'> | null = e.fotos.at(-1) ?? null;
+    const novas: Omit<Instante, 'resumo'>[] = [], resumos: Pick<Instante['resumo'], 'terra' | 'placas' | 'eventos'>[] = [];
+    try {
+      const idades = buscarTabelas().then((tabelas) => this.#equipe.proximo().executar('envelhecer',
+        { corpo, estrela, crostaUnica, terra, ate: alvo, tabelas }));
+      idades.catch(() => {});
+      if (crostaUnica) for (let t = de + cada; t < alvo + cada; t += cada) {
+        // Nada anda. O que o usuário redesenhou continua valendo.
+        novas.push({ momentoMa: Math.min(t, alvo), estado: null, giros: [], ...(anterior?.edicao && { edicao: anterior.edicao }) });
+        resumos.push({ terra: 1 - parteDeMar(anterior?.edicao?.continentes ?? desenho.continentes, GRADE_MEDIA), placas: 1, eventos: [] });
+      } else try {
+        for (let t = de; t < alvo; t = novas.at(-1)!.momentoMa) {
+          const fotos = await this.#equipe.principal.executar('avancar', {
+            desenho: { ...desenho, placas: desenho.placas!, raio }, momento: momentoSalvo(anterior), ate: Math.min(alvo, t + PEDACO), cada,
+          }, { sinal: meu.signal, aoProgredir: (v) => { this.avanco = (t - de + v * Math.min(PEDACO, alvo - t)) / (alvo - de); } });
+          for (const { momentoMa, estado, giros, placas, continentes, terra: parte, eventos } of fotos) {
+            novas.push({ momentoMa, estado, giros });
+            resumos.push({ terra: parte, placas: giros.length, eventos });
+            this.#mapas.set(estado, Promise.resolve({ placas, giros, continentes }));
+          }
+          anterior = novas.at(-1)!;
+        }
+      } catch (erro) {
+        if (!foiCancelado(erro) || !novas.length) throw erro;
+      }
+      const contas = await idades;
+      // O desenho mudou durante a conta: ela não vale mais.
+      if (e !== this.escolhas) return;
+      const fotos = [...e.fotos, ...novas.map((f, i): Instante => {
+        const { co2, temperatura, perdida } = lerIdade(contas, f.momentoMa);
+        return { ...f, resumo: { co2, temperatura, perdida, ...resumos[i]! } };
+      })];
+      const chegou = fotos.at(-1)!.momentoMa, fim = { ...e, inicio, fotos, refazerAte: e.refazerAte && chegou < e.refazerAte ? e.refazerAte : null };
+      this.#registrar(textos.acoes.avancar, await this.#noMomento(fim, chegou));
+      this.tempoDoAvanco = (performance.now() - antes) / 1000;
+      if (this.relevo) void this.gerar();
+    } catch (erro) {
+      if (!foiCancelado(erro)) this.erro = textos.tempo.erro;
+    } finally {
+      if (this.#avancando === meu) this.avanco = null;
+    }
+  }
+
+  pararDeAvancar(): void { this.#avancando?.abort(); }
 
   desfazer(): void { if (this.#linha.desfazer()) this.#aposMudar(); }
   refazer(): void { if (this.#linha.refazer()) this.#aposMudar(); }
@@ -129,7 +291,7 @@ export class Sessao {
   /** A estrela continua a mesma. */
   novo(): void {
     const { estrela, estrelaCriada } = this.escolhas, novas = escolhasIniciais();
-    this.aplicar(textos.acoes.novo, { ...novas, ...trocarEstrela(novas, estrela), estrelaCriada });
+    this.#registrar(textos.acoes.novo, { ...novas, ...trocarEstrela(novas, estrela), estrelaCriada });
   }
 
   /** Chamado a cada mudança nos controles. Uma conta por vez: só a última que esperava é feita. */
@@ -166,7 +328,7 @@ export class Sessao {
 
   /** Com a opção earthlike, o CO₂ acompanha as outras mudanças. `acharCo2` pede a busca mesmo sem ela. */
   async mudarCorpo(acao: string, corpo: Corpo, acharCo2 = this.soEarthlike): Promise<void> {
-    const ajustado = this.soEarthlike ? ajustarCorpo(corpo, this.dados, true) : corpo;
+    const ajustado = this.soEarthlike ? ajustarCorpo(corpo, calcularEstrela(this.escolhas.estrela), true) : corpo;
     this.#busca?.abort();
     if (!acharCo2) { this.rascunhoDoCorpo = null; this.aplicar(acao, { corpo: ajustado }); return; }
     const minha = (this.#busca = new AbortController());
@@ -188,7 +350,7 @@ export class Sessao {
   }
 
   sortearCorpo(): Promise<void> {
-    return this.mudarCorpo(textos.acoes.sortearCorpo, sortearCorpo(criarSorteio(novaSemente(), 'corpo'), this.dados, this.soEarthlike));
+    return this.mudarCorpo(textos.acoes.sortearCorpo, sortearCorpo(criarSorteio(novaSemente(), 'corpo'), this.dadosDoInicio, this.soEarthlike));
   }
 
   async sortearPlacas(): Promise<void> {
@@ -224,6 +386,7 @@ export class Sessao {
   async gerar(): Promise<void> {
     const escolhas = this.escolhas, desenho = paraDesenho(escolhas);
     if (!desenho) return;
+    const momento = momentoSalvo(instanteDe(escolhas)), { restante } = envelhecidos(escolhas);
     this.#controle?.abort();
     const meu = (this.#controle = new AbortController());
     this.erro = '';
@@ -233,7 +396,7 @@ export class Sessao {
     const inicio = performance.now();
     const passou = () => (performance.now() - inicio) / 1000;
     try {
-      const { campos, relevo, clima } = await gerarPlaneta(this.#equipe, desenho, condicoesDasEscolhas(escolhas), {
+      const { campos, relevo, clima } = await gerarPlaneta(this.#equipe, { ...desenho, momento, restante }, condicoesDasEscolhas(escolhas), {
         sinal: meu.signal,
         aoProgredir: (v) => { if (this.#controle === meu) this.progresso = v; },
         aoTerPrevia: (previa) => {
@@ -265,6 +428,7 @@ export class Sessao {
   encerrar(): void {
     clearTimeout(this.#espera);
     this.#busca?.abort();
+    this.#avancando?.abort();
     this.#equipe.encerrar();
     this.#ajudante.encerrar();
   }
@@ -273,6 +437,8 @@ export class Sessao {
     // Um cálculo do desenho antigo não serve mais.
     const antes = this.escolhas;
     this.#busca?.abort();
+    this.#avancando?.abort();
+    this.visto = null;
     this.#mostrarAtual();
     if (this.progresso !== null && !mesmoRelevo(antes, this.escolhas)) this.cancelar();
     this.erro = '';

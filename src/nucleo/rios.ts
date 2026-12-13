@@ -178,6 +178,26 @@ export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoCl
   return { altura, lago, destino, drenagem };
 }
 
+/** Escolha: menor parte da água que ainda muda o nível. Com menos, o chão ficaria alto demais em relação ao ar. */
+const RESTO_MINIMO = 0.05;
+
+/** Alturas contadas a partir do nível novo do mar, depois de perder parte da água. */
+export function baixarMar(altura: Float32Array<ArrayBuffer>, n: number, restante: number): Float32Array<ArrayBuffer> {
+  if (restante >= 1) return altura;
+  const area = areasDaFace(n), volume = (nivel: number) => {
+    let v = 0;
+    for (let k = 0; k < altura.length; k++) if (altura[k]! < nivel) v += (nivel - altura[k]!) * area[k % area.length]!;
+    return v;
+  };
+  const alvo = volume(0) * Math.max(RESTO_MINIMO, restante);
+  let fundo = -20_000, topo = 0;
+  for (let volta = 0; volta < 20; volta++) {
+    const meio = (fundo + topo) / 2;
+    if (volume(meio) > alvo) topo = meio; else fundo = meio;
+  }
+  return altura.map((h) => h - topo);
+}
+
 export const NUMEROS_POR_TRECHO = 9;
 
 /**

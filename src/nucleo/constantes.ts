@@ -50,6 +50,52 @@ export const MONTANHAS = {
   antigas: 1500,
 } as const;
 
+/** Placas em movimento. Detalhes na nota da etapa 2, seção 6. */
+export const TECTONICA = {
+  /** Passo do movimento, em Ma (Cortial, 2019), e tempo entre duas fotos do histórico. */
+  passo: 2, ciclo: 10,
+  /** Erosão dos continentes, em m por Ma no ponto mais alto possível (Cortial, 2019). */
+  erosao: 30,
+  /** Sobreposição, em km, a partir da qual o continente menor gruda na outra placa (Cortial, 2019). */
+  sobreposicao: 300,
+  /** Colisão: alcance em km, e altura em km por km² do bloco (Cortial, 2019). */
+  alcance: 4200, coeficiente: 1.3e-5,
+  /** Escolha: limites do alcance, em km, para as colisões pequenas aparecerem e as enormes não erguerem tudo. */
+  alcanceMinimo: 350, alcanceMaximo: 2200,
+  /** Escolha: área de uma placa média, em parte da superfície. Cortial usa a média das placas do começo. */
+  placaMedia: 1 / 12,
+  /**
+   * Escolha: chance de uma placa média se partir em um ciclo, toda de continente, e a parte dela que vale para uma
+   * toda de mar. Um supercontinente dura perto dos 100 a 300 Ma da Terra (Mitchell et al., 2021, lido em resumo).
+   */
+  separacao: 0.04, separacaoNoMar: 0.15,
+  /** Escolha: velocidade, em cm/ano, com que cada pedaço se afasta. */
+  afastamento: [1.5, 3.5],
+  /** Escolha: puxão da placa que afunda, em cm/ano por ciclo, e parte da velocidade que se perde. Cortial não dá os números. */
+  puxao: 0.6, freio: 0.03,
+  /** Escolha: encontro ou abertura, em cm/ano, que conta como movimento de fato. */
+  movimentoMinimo: 0.15,
+  /** Escolha: tempo, em Ma, em que os picos de uma cordilheira parada ficam arredondados. */
+  arredonda: 150,
+  /** Escolha: parte da superfície a partir da qual um pedaço solto vira outra placa, e uma colisão é contada ao usuário. */
+  pedacoGrande: 0.008, colisaoNotavel: 0.002,
+} as const;
+
+/** Envelhecimento do planeta. Detalhes na nota da etapa 2, seção 8. */
+export const IDADE = {
+  /** Desgaste das rochas: W = (pCO₂/p₀)^0,5 · e^(0,09·ΔT) · (1 + 0,045·ΔT)^0,65. */
+  expoenteDoCo2: 0.5, porGrau: 0.09, chuvaPorGrau: 0.045, expoenteDaChuva: 0.65,
+  /** Escolha: bilhões de anos em que o vulcanismo cai a 37%, com placas móveis e com crosta única. Cresce com a massa. */
+  vulcanismo: 4, vulcanismoCrostaUnica: 2, expoenteDaMassa: 1 / 3,
+  /** Faixa do CO₂, em parte do ar. O maior valor é o limite das tabelas de radiação. */
+  co2Minimo: 1e-6, co2Maximo: 0.5,
+  /**
+   * Oceanos da Terra perdidos por bilhão de anos, com o alto do ar úmido: critério comum para a borda quente da zona
+   * habitável. Escolha: a perda começa aos 47 °C de média e chega a esse ritmo em `PLANETA.marSePerde`.
+   */
+  oceanosPorGa: 1, comecaAPerder: 47,
+} as const;
+
 export const AGUA = {
   /** Volume dos oceanos da Terra espalhado por igual na superfície, em km. */
   camadaDaTerraKm: 2.62,

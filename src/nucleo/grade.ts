@@ -55,13 +55,37 @@ export function celulaDaDirecao(n: number, x: number, y: number, z: number): num
   } else if (ay >= az) {
     if (y > 0) { face = 2; a = z / ay; b = x / ay; } else { face = 3; a = x / ay; b = z / ay; }
   } else if (z > 0) { face = 4; a = x / az; b = y / az; } else { face = 5; a = y / az; b = x / az; }
-  return face * n * n + paraCelula(b, n) * n + paraCelula(a, n);
+  const r = reguaDe(n);
+  return face * n * n + paraCelula(b, r, n) * n + paraCelula(a, r, n);
 }
 
-const paraCelula = (plano: number, n: number): number => {
-  const c = Math.floor(((Math.atan(plano) / QUARTO_DE_PI + 1) / 2) * n);
+/** Bordas das células no plano da face, e um palpite de célula para cada pedaço do plano. Evita um arco tangente por consulta. */
+export interface Regua { bordas: Float64Array; palpite: Uint16Array }
+const reguas = new Map<number, Regua>();
+let ultimaRegua: Regua | null = null, ultimoN = 0;
+export function reguaDe(n: number): Regua {
+  if (n === ultimoN) return ultimaRegua!;
+  let r = reguas.get(n);
+  if (!r) {
+    const bordas = Float64Array.from({ length: n + 1 }, (_, i) => noPlano(i, n)), palpite = new Uint16Array(4 * n + 1);
+    for (let i = 0, c = 0; i <= 4 * n; i++) {
+      while (c < n - 1 && bordas[c + 1]! <= i / (2 * n) - 1) c++;
+      palpite[i] = c;
+    }
+    reguas.set(n, (r = { bordas, palpite }));
+  }
+  ultimoN = n;
+  return (ultimaRegua = r);
+}
+function paraCelula(plano: number, { bordas, palpite }: Regua, n: number): number {
+  let c = palpite[Math.max(0, Math.min(4 * n, Math.floor((plano + 1) * 2 * n)))]!;
+  while (c < n - 1 && plano >= bordas[c + 1]!) c++;
+  while (c > 0 && plano < bordas[c]!) c--;
+  if (plano - bordas[c]! > 1e-9 && bordas[c + 1]! - plano > 1e-9) return c;
+  // Em cima da borda, o arredondamento decide: vale sempre a mesma conta.
+  c = Math.floor(((Math.atan(plano) / QUARTO_DE_PI + 1) / 2) * n);
   return c < 0 ? 0 : c >= n ? n - 1 : c;
-};
+}
 
 /** Direções dos centros de todas as células, em sequência x, y, z. */
 export function direcoes(n: number): Float32Array {

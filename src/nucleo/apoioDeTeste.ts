@@ -21,7 +21,7 @@ export function sortearDesenho(semente: string, mudancas: Partial<Desenho> = {})
   };
 }
 
-export function montarMundo(desenho: Desenho, n: number) {
+export function montarMundo(desenho: Parameters<typeof calcularCampos>[0], n: number) {
   const campos = concluir(calcularCampos(desenho));
   const bruta = new Float32Array(6 * n * n);
   for (let face = 0; face < 6; face++)

@@ -11,6 +11,7 @@
   import PainelPlacas from './PainelPlacas.svelte';
   import PainelPlaneta from './PainelPlaneta.svelte';
   import PainelRelevo from './PainelRelevo.svelte';
+  import PainelTempo from './PainelTempo.svelte';
 
   type Etapa = keyof typeof textos.planeta.etapas;
   const t = textos.planeta;
@@ -18,6 +19,7 @@
 
   let tela: HTMLCanvasElement;
   let confirmacao: HTMLDialogElement;
+  let passado: HTMLDialogElement;
   let larguraDaJanela = $state(0);
   let globo = $state.raw<Globo>();
   let semVideo = $state(false);
@@ -34,10 +36,11 @@
     continentes: sessao.escolhas.continentes !== null,
     relevo: sessao.relevoAtual,
     clima: sessao.relevoAtual && sessao.clima !== null,
+    tempo: sessao.ultimo > 0,
   });
   const emDesenho = $derived(etapa === 'placas' || etapa === 'continentes');
   /** O relevo só substitui o desenho na própria etapa, e quando é deste desenho. */
-  const desenhando = $derived(emDesenho || !sessao.relevo || !sessao.relevoAtual);
+  const desenhando = $derived(emDesenho || sessao.visto !== null || !sessao.relevo || !sessao.relevoAtual);
 
   onMount(() => {
     try {
@@ -54,7 +57,7 @@
   });
 
   $effect(() => {
-    const { placas, giros, continentes, crostaUnica } = sessao.escolhas;
+    const { crostaUnica } = sessao.escolhas, { placas, giros, continentes } = sessao.visto ?? sessao.escolhas;
     globo?.mostrarDesenho({ n: GRADE_MEDIA, placas: crostaUnica ? null : placas, giros, continentes });
   });
   $effect(() => { if (globo && sessao.relevo) globo.mostrarRelevo(sessao.relevo); });
@@ -66,6 +69,7 @@
     const { condicoes, mundo, agua, estimativa } = sessao;
     globo?.mostrarMundo({ ...condicoes, campo: mundo.campo, seco: agua === 'vapor', faixas: estimativa?.faixas ?? null });
   });
+  $effect(() => { if (sessao.pergunta) passado.showModal(); else passado.close(); });
   $effect(() => { if (globo) globo.emMapa = emMapa; });
   $effect(() => { if (globo) globo.girando = girando; });
   $effect(() => { if (globo) globo.margemDireita = larguraDaJanela > 720 ? 356 : 0; });
@@ -104,6 +108,9 @@
       <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
     {/if}
   </div>
+  {#if sessao.escolhas.momento && !sessao.visto}
+    <button type="button" class="momento" onclick={() => escolherEtapa('tempo')}>{textos.tempo.noAlto(sessao.escolhas.momento)}</button>
+  {/if}
   <p role="status" data-salvamento={sessao.salvamento} class:erro={sessao.salvamento === 'falhou'}>
     {#if sessao.salvamento === 'falhou'}{t.naoSalvo}
     {:else if sessao.salvamento}{sessao.salvamento === 'salvo' ? t.salvo : t.salvando}{/if}
@@ -129,12 +136,15 @@
   {#if semVideo}
     <p class="erro" role="alert">{textos.semVideo}</p>
   {:else if globo}
+    {#if sessao.escolhas.momento && (etapa === 'estrela' || etapa === 'planeta')}<p class="aviso">{textos.tempo.valeNoComeco(sessao.escolhas.momento)}</p>
+    {:else if sessao.escolhas.momento && emDesenho}<p class="aviso">{textos.tempo.editando(sessao.escolhas.momento)}</p>{/if}
     {#if etapa === 'estrela'}<PainelEstrela {sessao} seguir={() => escolherEtapa('planeta')} />
     {:else if etapa === 'planeta'}<PainelPlaneta {sessao} seguir={() => escolherEtapa('placas')} />
     {:else if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
     {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
-    {:else}<PainelClima {sessao} {globo} />{/if}
+    {:else if etapa === 'clima'}<PainelClima {sessao} {globo} />
+    {:else}<PainelTempo {sessao} {globo} />{/if}
     {#if sessao.erro}<p class="erro" role="alert">{sessao.erro}</p>{/if}
     <p class="ajuda rodape">{emDesenho ? t.comoGirar : t.comoVer}</p>
   {/if}
@@ -150,6 +160,19 @@
   </div>
 </dialog>
 
+<dialog bind:this={passado} aria-labelledby="passado-titulo" oncancel={(ev) => { ev.preventDefault(); sessao.recusar(); }}>
+  {#if sessao.pergunta}
+    {@const p = sessao.pergunta}
+    <h2 id="passado-titulo">{textos.tempo.pergunta}</h2>
+    <p>{textos.tempo.perde[p.perde](p.momento, p.ate)}</p>
+    <p>{textos.tempo.daParaDesfazer}</p>
+    <div class="linha">
+      <button type="button" onclick={() => sessao.recusar()}>{textos.tempo.manter}</button>
+      <button type="button" class="principal" onclick={() => p.aceitar()}>{textos.tempo.mudar}</button>
+    </div>
+  {/if}
+</dialog>
+
 <style>
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
@@ -160,6 +183,7 @@
   }
   header > * { pointer-events: auto; }
   header p { margin: 0; color: var(--texto-fraco); font-size: 13px; }
+  .momento { border-color: var(--destaque); }
   .botoes { display: flex; flex-wrap: wrap; gap: 8px; }
   .painel {
     position: fixed; top: 16px; right: 16px; width: 340px; max-height: calc(100vh - 32px);
