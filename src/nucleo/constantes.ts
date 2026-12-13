@@ -159,6 +159,33 @@ export const TERRA: CondicoesDoPlaneta = {
   pressao: 1, co2: 4.2e-4, metano: 0, nevoa: 0, gravidade: 1, raio: 1,
 };
 
+/** Órbitas e estabilidade. Detalhes na nota da etapa 2, seção 4. */
+export const ORBITA = {
+  /** Massa e raio da Terra em relação ao Sol e a 1 UA, e raio do Sol em UA. */
+  massaDaTerra: 3.0035e-6, raioDaTerra: 4.2587e-5, raioDoSol: 0.0046505,
+  /** Densidade do Sol em relação à da Terra. */
+  densidadeDoSol: 0.2553,
+  /** Menor folga entre dois planetas, em raios de Hill mútuos: 2√3 (Gladman, 1993). */
+  folgaMinima: 2 * Math.sqrt(3),
+  /** Com três ou mais planetas, há risco a longo prazo abaixo disto (Chambers et al., 1996). */
+  folgaComTres: 10,
+  /** Escolha: com menos raios de Hill que isto, dois planetas que não colidem estão se revezando na mesma órbita, em ferradura. */
+  mesmaOrbita: 2,
+  /** Distância em que a estrela despedaça o planeta: 2,44 · R · (ρ da estrela / ρ do planeta)^(1/3) (Roche). */
+  roche: 2.44,
+  /** Escolhas da simulação: passos por volta no ponto mais próximo da estrela, e passos e voltas em que ela desiste. */
+  passosPorVolta: 30, passosMaximos: 20_000_000, voltasMaximas: 1_000_000,
+  /**
+   * Região de encontro entre dois planetas: em raios de Hill, e em parte da distância da estrela. Chambers (1999) pede pelo menos
+   * 0,4 · passo · velocidade, que aqui dá 0,084. Escolha: 0,12, porque o erro de energia medido cai para perto de 1e-5.
+   */
+  encontro: 3, encontroMinimo: 0.12,
+  /** Escolha: um planeta solto foge quando passa de tantas vezes o tamanho do sistema. */
+  fuga: 20,
+  /** Escolha: mudança de distância (em parte) ou de alongamento a partir da qual a órbita de quem sobra é trocada. */
+  mudancaNotavel: 0.02,
+} as const;
+
 /** Detalhes na nota da etapa 2, seções 2, 3 e 10. */
 export const ESTRELA = {
   /** Temperatura do Sol, em K, e idade dele, em bilhões de anos. */

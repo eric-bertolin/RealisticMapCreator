@@ -1,0 +1,115 @@
+/** A passagem do sistema aberto para o save, e a volta. */
+import {
+  VERSAO_DOS_CALCULOS, adicionarBloco, criarSave,
+  type Bloco, type Blocos, type FotoDoPlaneta, type Planeta, type RefBloco, type Save,
+} from '../armazenamento/formato';
+import { GRADE_MEDIA } from '../nucleo/grade';
+import type { Estrela } from '../nucleo/estrela';
+import { mapasDoInicio, type Escolhas, type Foto, type Instante } from './planeta';
+import type { Sistema } from './sistema';
+
+/** O planeta pronto que corresponde às escolhas, com a versão das fórmulas que o geraram. */
+export interface Gerado { foto: Foto; versao: number }
+export interface PlanetaLido {
+  /** No momento 0. Os mapas do `momento` em que o planeta estava ainda precisam ser abertos. */
+  escolhas: Escolhas;
+  momento: number;
+  /** Nulo se o planeta não tinha sido gerado. */
+  gerado: Gerado | null;
+}
+
+/** Guarda a galáxia aberta. Por enquanto, ela tem um sistema. */
+export class Conversor {
+  #save: Save;
+  #refs = new WeakMap<Bloco, RefBloco>();
+
+  constructor(nome: string, save?: Save) { this.#save = save ?? criarSave(nome); }
+  get id(): string { return this.#save.id; }
+
+  /** Planetas que não foram abertos passam como estavam, e os mapas deles já estão guardados. */
+  paraSave(s: Sistema, gerado: (e: Escolhas) => Gerado | null, nome: string): { save: Save; blocos: Blocos } {
+    const blocos: Blocos = new Map();
+    const sistema = this.#save.sistemas[0] ?? { id: crypto.randomUUID(), nome };
+    this.#save = {
+      ...this.#save, alteradoEm: new Date().toISOString(),
+      sistemas: [{
+        ...sistema, estrela: { ...s.estrela, criada: s.estrelaCriada }, momentoMa: s.momento,
+        planetas: s.planetas.map((e) => (e.fechado ? { ...e.fechado, nome: e.nome, orbita: e.orbita } : this.#planeta(e, gerado(e), blocos))),
+      }],
+    };
+    return { save: this.#save, blocos };
+  }
+
+  #planeta(e: Escolhas, gerado: Gerado | null, blocos: Blocos): Planeta {
+    const guardar = (bloco: Bloco): RefBloco => {
+      let ref = this.#refs.get(bloco);
+      if (ref) blocos.set(ref.id, bloco);
+      else this.#refs.set(bloco, (ref = adicionarBloco(blocos, bloco)));
+      return ref;
+    };
+    // Os mapas prontos são os do momento da tela; os dos outros são refeitos quando o usuário vai até eles.
+    const prontas = Object.fromEntries(Object.entries(gerado?.foto ?? {}).map(([nome, bloco]) => [nome, guardar(bloco)]));
+    const historico: FotoDoPlaneta[] = gerado && !e.momento ? [{ momentoMa: 0, n: GRADE_MEDIA, camadas: prontas }] : [];
+    for (const f of e.fotos) historico.push({
+      momentoMa: f.momentoMa, n: GRADE_MEDIA, giros: [...f.giros], resumo: f.resumo,
+      camadas: { ...(f.momentoMa === e.momento ? prontas : {}), ...(f.estado && { estado: guardar(f.estado) }) },
+      ...(f.edicao && { edicao: {
+        placas: f.edicao.placas && guardar(f.edicao.placas), giros: [...f.edicao.giros], continentes: guardar(f.edicao.continentes),
+      } }),
+    });
+    const inicio = mapasDoInicio(e);
+    return {
+      id: e.id, nome: e.nome, corpo: { ...e.corpo, criado: e.corpoCriado }, orbita: e.orbita, semente: e.semente,
+      versaoDosCalculos: gerado?.versao ?? VERSAO_DOS_CALCULOS, momentoMa: e.momento, gerado: gerado !== null, refazerAte: e.refazerAte, historico,
+      desenho: {
+        n: GRADE_MEDIA, crostaUnica: e.crostaUnica, quantidadeDePlacas: e.quantidadeDePlacas,
+        placas: inicio.placas && guardar(inicio.placas), giros: [...inicio.giros],
+        continentes: inicio.continentes && guardar(inicio.continentes), agua: e.agua, ilhas: e.ilhas,
+      },
+    };
+  }
+
+  /** O sistema do save, com todos os planetas fechados. */
+  deSave(): Sistema | null {
+    const s = this.#save.sistemas[0];
+    if (!s) return null;
+    const { criada: estrelaCriada, ...estrela } = s.estrela;
+    return { estrela, estrelaCriada, momento: s.momentoMa, planetas: s.planetas.map((p) => semMapas(p, estrela)) };
+  }
+
+  /** Completa um planeta fechado com os mapas dele. */
+  abrir(e: Escolhas, blocos: Blocos): PlanetaLido {
+    const p = e.fechado!, d = p.desenho;
+    const ler = (ref: RefBloco | null | undefined) => {
+      const bloco = ref && blocos.get(ref.id);
+      if (ref && bloco) this.#refs.set(bloco, ref);
+      return (bloco ?? null) as Uint8Array<ArrayBuffer> | null;
+    };
+    const fotos = p.historico.flatMap((f): Instante[] => {
+      if (!f.momentoMa || !f.resumo) return [];
+      const continentes = f.edicao && ler(f.edicao.continentes);
+      return [{
+        momentoMa: f.momentoMa, estado: ler(f.camadas.estado), giros: f.giros ?? [], resumo: f.resumo,
+        ...(f.edicao && continentes && { edicao: { placas: ler(f.edicao.placas), giros: f.edicao.giros, continentes } }),
+      }];
+    });
+    const { estado: _, ...prontas } = p.historico.find((f) => f.momentoMa === e.momento)?.camadas ?? {};
+    const foto = Object.fromEntries(Object.entries(prontas).map(([nome, ref]) => [nome, ler(ref)!])) as Foto;
+    const { fechado: __, ...resto } = e;
+    return {
+      escolhas: { ...resto, placas: ler(d?.placas), giros: d?.giros ?? [], continentes: ler(d?.continentes), momento: 0, inicio: null, fotos },
+      momento: e.momento, gerado: p.gerado ? { foto, versao: p.versaoDosCalculos } : null,
+    };
+  }
+}
+
+function semMapas(p: Planeta, estrela: Estrela): Escolhas {
+  const { criado: corpoCriado, ...corpo } = p.corpo, d = p.desenho;
+  const fotos = p.historico.flatMap((f): Instante[] => (f.momentoMa && f.resumo ? [{ momentoMa: f.momentoMa, estado: null, giros: [], resumo: f.resumo }] : []));
+  return {
+    id: p.id, nome: p.nome, estrela, corpo, corpoCriado, orbita: p.orbita, semente: p.semente,
+    crostaUnica: d?.crostaUnica ?? false, quantidadeDePlacas: d?.quantidadeDePlacas ?? 12, agua: d?.agua ?? 1, ilhas: d?.ilhas ?? true,
+    placas: null, giros: [], continentes: null, inicio: null, fotos, refazerAte: p.refazerAte,
+    momento: fotos.some((f) => f.momentoMa === p.momentoMa) ? p.momentoMa : 0, fechado: p,
+  };
+}

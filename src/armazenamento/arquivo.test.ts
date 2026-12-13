@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { SOL } from '../nucleo/estrela';
 import { TERRA_DE_HOJE } from '../nucleo/mundo';
+import { ORBITA_PLANA } from '../nucleo/orbitas';
 import { deArquivo, paraArquivo } from './arquivo';
 import {
   VERSAO_DO_FORMATO, VERSAO_DOS_CALCULOS, adicionarBloco, criarSave, type Blocos,
@@ -11,9 +12,9 @@ function exemplo() {
   const blocos: Blocos = new Map();
   const save = criarSave('Galáxia de teste');
   save.sistemas.push({
-    id: 's', nome: 'Sistema', estrela: { massa: 0.8, idade: 6, metais: 0.1, criada: true }, planetas: [{
+    id: 's', nome: 'Sistema', estrela: { massa: 0.8, idade: 6, metais: 0.1, criada: true }, momentoMa: 10, planetas: [{
       id: 'p', nome: 'Planeta', semente: 'abc', versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 10, gerado: true, refazerAte: null,
-      corpo: { ...TERRA_DE_HOJE, massa: 2, criado: true },
+      corpo: { ...TERRA_DE_HOJE, massa: 2, criado: true }, orbita: ORBITA_PLANA,
       desenho: {
         n: 4, crostaUnica: false, quantidadeDePlacas: 8, agua: 1, ilhas: true, giros: [[0, 4, 0]],
         placas: adicionarBloco(blocos, new Uint8Array(96)), continentes: adicionarBloco(blocos, new Uint8Array(96).fill(1)),
@@ -77,6 +78,27 @@ describe('arquivo do save', () => {
     delete antigo.sistemas[0]!.planetas[0]!.refazerAte;
     const aberto = deArquivo(paraArquivo(antigo as never, blocos));
     expect(aberto.save).toEqual(save);
+  });
+
+  it('abre um save da versão 4, que tinha um planeta só e deixava desenhar antes de confirmar', () => {
+    const antigo = (mudar: (s: ReturnType<typeof exemplo>['save']['sistemas'][0]) => void) => {
+      const { save, blocos } = exemplo(), s = save.sistemas[0]!;
+      save.versaoDoFormato = 4;
+      delete (s as { momentoMa?: number }).momentoMa;
+      delete (s.planetas[0] as { orbita?: unknown }).orbita;
+      mudar(s);
+      return deArquivo(paraArquivo(save, blocos));
+    };
+    expect(antigo(() => {}).save.versaoDoFormato).toBe(VERSAO_DO_FORMATO);
+    const desenhado = antigo((s) => { s.estrela.criada = false; s.planetas[0]!.corpo.criado = false; }).save.sistemas[0]!;
+    expect(desenhado).toMatchObject({ momentoMa: 10, estrela: { criada: true }, planetas: [{ corpo: { criado: true }, orbita: ORBITA_PLANA }] });
+    // Um planeta que nunca foi confirmado nem desenhado era só a prévia.
+    const vazio = antigo((s) => {
+      s.estrela.criada = false;
+      Object.assign(s.planetas[0]!, { gerado: false, momentoMa: 0, historico: [], desenho: null });
+      s.planetas[0]!.corpo.criado = false;
+    }).save.sistemas[0]!;
+    expect(vazio).toMatchObject({ momentoMa: 0, estrela: { criada: false }, planetas: [] });
   });
 
   it('recusa arquivos estranhos, incompletos ou de versão mais nova', () => {

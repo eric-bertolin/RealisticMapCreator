@@ -4,9 +4,10 @@
     id: string; nome: string; texto: string; valor: number; faixa: readonly [number, number];
     /** Anda em potências de 10, para dar precisão aos valores pequenos. */
     log?: boolean;
+    parado?: boolean;
     aoMover: (valor: number) => void; aoSoltar: (valor: number) => void;
   }
-  let { id, nome, texto, valor, faixa, log = false, aoMover, aoSoltar }: Props = $props();
+  let { id, nome, texto, valor, faixa, log = false, parado = false, aoMover, aoSoltar }: Props = $props();
   const PASSOS = 1000;
 
   const medida = (v: number) => (log ? Math.log10(v) : v);
@@ -24,5 +25,5 @@
 </script>
 
 <label for={id}>{nome} <output>{texto}</output></label>
-<input {id} type="range" min="0" max={PASSOS} value={posicao} aria-valuetext={texto}
+<input {id} type="range" min="0" max={PASSOS} value={posicao} disabled={parado} aria-valuetext={texto}
   oninput={(ev) => aoMover(ler(ev))} onchange={(ev) => aoSoltar(ler(ev))} />

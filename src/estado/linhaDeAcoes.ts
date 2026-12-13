@@ -29,6 +29,12 @@ export class LinhaDeAcoes<T> {
   /** Troca a versão atual sem criar uma ação. Serve para mudar só o que está sendo visto. */
   substituir(dados: T): void { this.#atual = dados; }
 
+  /** Troca uma parte em todas as versões, sem criar uma ação: serve para completar dados que ainda não tinham sido lidos. */
+  mapear(trocar: (dados: T) => T): void {
+    for (const lista of [this.#passado, this.#futuro]) for (const v of lista) v.dados = trocar(v.dados);
+    this.#atual = trocar(this.#atual);
+  }
+
   desfazer(): boolean { return this.#mover(this.#passado, this.#futuro); }
   refazer(): boolean { return this.#mover(this.#futuro, this.#passado); }
 

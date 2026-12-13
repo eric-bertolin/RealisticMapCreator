@@ -1,25 +1,12 @@
 import { expect, it } from 'vitest';
-import { deArquivo, paraArquivo } from '../armazenamento/arquivo';
 import { SOL } from '../nucleo/estrela';
 import { TERRA_DE_HOJE } from '../nucleo/mundo';
-import { Conversor, envelhecidos, escolhasIniciais, instanteDe, mesmoRelevo, mudarEscolhas, paraDesenho, trocarEstrela, type Escolhas, type Instante } from './planeta';
+import { envelhecidos, escolhasIniciais, instanteDe, mesmoRelevo, mudarEscolhas, paraDesenho, trocarEstrela, type Escolhas, type Instante } from './planeta';
 
-const nomes = { sistema: 's', planeta: 'p' };
 const completas = (): Escolhas => ({
   ...escolhasIniciais(), placas: new Uint8Array(96).fill(1), giros: [[0, 1, 2], [3, 4, 5.5]],
   continentes: new Uint8Array(96).fill(1), agua: 0.7,
-  estrela: { massa: 0.8, idade: 6, metais: 0.2 }, estrelaCriada: true, corpo: { ...TERRA_DE_HOJE, massa: 1.4, distancia: 0.6 }, corpoCriado: true,
-});
-
-it('salvar e abrir devolve as mesmas escolhas', () => {
-  const escolhas = completas();
-  const foto = { altura: new Int16Array(96).fill(-300) };
-  const { save, blocos } = new Conversor('g').paraSave(escolhas, foto, nomes);
-  const aberto = deArquivo(paraArquivo(save, blocos));
-  expect(new Conversor('g', aberto.save).deSave(aberto.blocos)).toEqual({ escolhas, momento: 0, relevo: true, formulasAntigas: false });
-  // Um planeta feito com fórmulas anteriores é reconhecido, para a tela perguntar antes de refazer.
-  aberto.save.sistemas[0]!.planetas[0]!.versaoDosCalculos = 1;
-  expect(new Conversor('g', aberto.save).deSave(aberto.blocos)!.formulasAntigas).toBe(true);
+  estrela: { massa: 0.8, idade: 6, metais: 0.2 }, corpo: { ...TERRA_DE_HOJE, massa: 1.4, distancia: 0.6 }, corpoCriado: true,
 });
 
 const foto = (momentoMa: number): Instante => ({
@@ -34,16 +21,6 @@ const comHistoria = (): Escolhas => {
     placas: new Uint8Array(96), giros: [[1, 0, 0]], continentes: new Uint8Array(96),
   };
 };
-
-it('salvar e abrir devolve a história, inclusive o que foi redesenhado nela', () => {
-  const e = mudarEscolhas(comHistoria(), { continentes: new Uint8Array(96).fill(1) }).novas;
-  const { save, blocos } = new Conversor('g').paraSave(e, { altura: new Int16Array(96) }, nomes);
-  const aberto = deArquivo(paraArquivo(save, blocos)), lido = new Conversor('g', aberto.save).deSave(aberto.blocos)!;
-  expect(lido.momento).toBe(20);
-  expect(lido.relevo).toBe(true);
-  // Abre no começo; os mapas do momento da tela saem do estado guardado.
-  expect(lido.escolhas).toEqual({ ...e, ...e.inicio, momento: 0, inicio: null });
-});
 
 it('mudar o passado apaga só o que vem depois, e mudar o começo apaga tudo', () => {
   const e = comHistoria(), continentes = new Uint8Array(96).fill(1);
@@ -71,16 +48,6 @@ it('a estrela, o ar e a água são os do momento da tela', () => {
   expect(h.restante).toBeCloseTo(0.9);
   expect(envelhecidos({ ...e, momento: 0 })).toEqual({ estrela: e.estrela, corpo: e.corpo, restante: 1 });
   expect(mesmoRelevo(e, { ...e, momento: 30 })).toBe(false);
-});
-
-it('um mapa que não mudou continua no mesmo bloco, e o planeta é o mesmo', () => {
-  const c = new Conversor('g'), e = completas();
-  const a = c.paraSave(e, null, nomes).save;
-  const b = c.paraSave({ ...e, continentes: new Uint8Array(96) }, null, nomes).save;
-  const desenho = (s: typeof a) => s.sistemas[0]!.planetas[0]!.desenho!;
-  expect(desenho(b).placas).toEqual(desenho(a).placas);
-  expect(desenho(b).continentes).not.toEqual(desenho(a).continentes);
-  expect(b.sistemas[0]!.planetas[0]!.id).toBe(a.sistemas[0]!.planetas[0]!.id);
 });
 
 it('sabe quando o relevo precisa ser refeito', () => {

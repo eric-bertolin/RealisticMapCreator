@@ -33,6 +33,23 @@ async function sortearTudo(page: Page) {
   await expect.poll(() => mar(page)).toBeLessThan(0.8);
   await aba(page, 'Relevo').click();
 }
+/** Do começo até o painel de um planeta ainda não confirmado. */
+async function novoPlaneta(page: Page) {
+  if (await botao(page, 'Criar estrela').isVisible()) await botao(page, 'Criar estrela').click();
+  await botao(page, 'Criar planeta').click();
+  await expect(page.locator('#distancia')).toBeVisible();
+}
+async function ateAsPlacas(page: Page) {
+  await novoPlaneta(page);
+  await botao(page, 'Criar planeta').click();
+  await expect(botao(page, 'Sortear placas')).toBeVisible();
+}
+const naLista = (page: Page, nome: string) => page.locator('[data-planetas] button', { hasText: nome });
+const planetas = (page: Page) => page.locator('[data-planetas]').getAttribute('data-planetas').then(Number);
+async function abrirPlaneta(page: Page, nome = 'Planeta 1') {
+  await naLista(page, nome).click();
+  await botao(page, 'Abrir planeta').click();
+}
 const gerado = (page: Page) =>
   expect(medida(page, 'completo')).not.toHaveText('–', { timeout: 30_000 });
 
@@ -40,10 +57,11 @@ test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => { throw e; });
   page.on('console', (m) => { if (m.type() === 'error') throw new Error(m.text()); });
   await page.goto('./');
-  await aba(page, 'Placas').click();
+  await expect(botao(page, 'Criar estrela')).toBeVisible();
 });
 
 test('nada é gerado sem pedir', async ({ page }) => {
+  await ateAsPlacas(page);
   await page.waitForTimeout(500);
   expect(await placas(page)).toBe(0);
   await aba(page, 'Continentes').click();
@@ -53,6 +71,7 @@ test('nada é gerado sem pedir', async ({ page }) => {
 });
 
 test('desenha placas com o lápis, edita o movimento, junta e desfaz', async ({ page }) => {
+  await ateAsPlacas(page);
   await arrastar(page, circulo(230, 0.85)); // a linha aberta é completada
   await expect.poll(() => placas(page)).toBe(2);
   await arrastar(page, [[-300, 0], [0, 10], [300, 0]]);
@@ -79,6 +98,7 @@ test('desenha placas com o lápis, edita o movimento, junta e desfaz', async ({ 
 });
 
 test('pinta e apaga continentes, e avisa quando a água não combina', async ({ page }) => {
+  await ateAsPlacas(page);
   await page.getByRole('radio', { name: 'Crosta única', exact: true }).check();
   await aba(page, 'Continentes').click();
   await arrastar(page, [[-150, -100], [150, 100]]);
@@ -103,6 +123,7 @@ test('pinta e apaga continentes, e avisa quando a água não combina', async ({ 
 });
 
 test('gera o planeta dentro das metas', async ({ page }, info) => {
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await page.getByText('Desempenho').click();
   // Maior intervalo em que a tela deixou de responder.
@@ -146,7 +167,8 @@ test('gera o planeta dentro das metas', async ({ page }, info) => {
   expect(comClima).toBeGreaterThanOrEqual(meta);
 });
 
-test('salva sozinho, reabre igual e começa outro sem perder o desfazer', async ({ page }) => {
+test('salva sozinho, reabre igual e cria outro planeta sem mexer no primeiro', async ({ page }) => {
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await botao(page, 'Gerar planeta').click();
   await gerado(page);
@@ -155,18 +177,29 @@ test('salva sozinho, reabre igual e começa outro sem perder o desfazer', async 
   const resumo = await page.locator('[data-resumo]').innerText();
 
   await page.reload();
+  await abrirPlaneta(page);
   await gerado(page); // o relevo não é salvo, é refeito
   expect(await page.locator('[data-resumo]').innerText()).toBe(resumo);
 
-  await botao(page, 'Novo planeta').click();
-  await botao(page, 'Começar novo').click();
-  await aba(page, 'Placas').click();
-  await expect.poll(() => placas(page)).toBe(0);
-  await botao(page, 'Desfazer').click();
+  await botao(page, 'Ver sistema').click();
+  await ateAsPlacas(page);
+  expect(await placas(page)).toBe(0);
+  await botao(page, 'Sortear placas').click();
   await expect.poll(() => placas(page)).toBeGreaterThan(5);
+  await botao(page, 'Ver sistema').click();
+  expect(await planetas(page)).toBe(2);
+  await abrirPlaneta(page);
+  await gerado(page);
+  expect(await page.locator('[data-resumo]').innerText()).toBe(resumo);
+
+  // A última ação foi no outro planeta: desfazer mostra qual.
+  await botao(page, 'Desfazer').click();
+  await expect(page.getByRole('heading', { name: 'Planeta 2' })).toBeVisible();
+  await expect.poll(() => placas(page)).toBe(0);
 });
 
 test('cancelar interrompe, e mudar o desenho pede um relevo novo', async ({ page }) => {
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await botao(page, 'Gerar planeta').click();
   await botao(page, 'Cancelar').click();
@@ -179,6 +212,7 @@ test('cancelar interrompe, e mudar o desenho pede um relevo novo', async ({ page
 });
 
 test('mostra as camadas do clima no globo e no mapa, e o clima do lugar clicado', async ({ page }, info) => {
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await aba(page, 'Clima').click();
   await expect(page.getByText('Gere o planeta na etapa Relevo')).toBeVisible();
@@ -243,6 +277,7 @@ const refeito = async (page: Page) => {
 
 test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ page }, info) => {
   test.setTimeout(240_000);
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await botao(page, 'Gerar planeta').click();
   await gerado(page);
@@ -275,6 +310,7 @@ test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ p
   await salvo(page);
   const tamanho = await page.evaluate(async () => Math.round(((await navigator.storage.estimate()).usage ?? 0) / 1e6));
   await page.reload();
+  await abrirPlaneta(page);
   await refeito(page);
   expect(await page.locator('[data-resumo]').innerText()).toBe(fim);
 
@@ -331,6 +367,7 @@ test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ p
 });
 
 test('cancelar o avanço guarda o que já foi feito, e a crosta única só envelhece', async ({ page }) => {
+  await ateAsPlacas(page);
   await sortearTudo(page);
   await aba(page, 'Tempo').click();
   await page.locator('#salto').selectOption('500');
@@ -358,7 +395,6 @@ const media = (page: Page) => page.locator('[data-media]').getAttribute('data-me
 const levar = (page: Page, id: string, posicao: number) => page.locator(`#${id}`).fill(String(posicao));
 
 test('cria uma estrela e um planeta earthlike do zero', async ({ page }, info) => {
-  await aba(page, 'Estrela').click();
   expect(await nivel(page, 'estrela')).toBe('bom'); // começa pelo Sol
   await page.screenshot({ path: info.outputPath('sol.png') });
   await levar(page, 'massa', 900);
@@ -371,9 +407,8 @@ test('cria uma estrela e um planeta earthlike do zero', async ({ page }, info) =
     expect(await nivel(page, 'estrela')).not.toBe('grave');
   }
   await levar(page, 'massa', 600);
-  await botao(page, 'Criar estrela').click();
+  await novoPlaneta(page);
 
-  await expect(botao(page, 'Criar planeta')).toBeVisible();
   for (let i = 0; i < 3; i++) {
     await botao(page, 'Sortear planeta').click();
     await expect(botao(page, 'Ajustar o CO₂')).toBeVisible({ timeout: 10_000 });
@@ -397,13 +432,14 @@ test('cria uma estrela e um planeta earthlike do zero', async ({ page }, info) =
   const dados = await page.locator('[data-dados-do-planeta]').innerText();
   await salvo(page);
   await page.reload();
+  await abrirPlaneta(page);
   await gerado(page);
   await aba(page, 'Planeta').click();
   expect(await page.locator('[data-dados-do-planeta]').innerText()).toBe(dados);
 });
 
 test('cria um planeta hostil, com avisos e sem impedimento', async ({ page }, info) => {
-  await aba(page, 'Planeta').click();
+  await novoPlaneta(page);
   await expect.poll(() => nivel(page, 'vida')).toBe('bom');
   expect(await nivel(page, 'humanos')).toBe('bom');
   await page.screenshot({ path: info.outputPath('planeta-terra.png') });
@@ -463,4 +499,161 @@ test('cria um planeta hostil, com avisos e sem impedimento', async ({ page }, in
   await botao(page, 'Ver mapa plano').click();
   await page.waitForTimeout(500);
   await page.screenshot({ path: info.outputPath('travado.png') });
+});
+
+const passou = (page: Page) => page.locator('[data-passou]').getAttribute('data-passou').then(Number);
+/** Posição de uma distância no controle, que é logarítmico, de 0,01 a 500 UA. */
+const distancia = (ua: number) => Math.round((1000 * Math.log(ua / 0.01)) / Math.log(50_000));
+
+test('monta um sistema estável, com órbitas, escala real, nomes e exclusão', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await botao(page, 'Criar estrela').click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('sistema-vazio.png') });
+  for (let i = 0; i < 6; i++) {
+    await botao(page, 'Criar planeta').click();
+    if (i) await botao(page, 'Sortear planeta').click();
+    await expect(page.locator('[data-aviso="orbita"]')).toBeHidden();
+    await botao(page, 'Criar planeta').click();
+    await botao(page, 'Ver sistema').click();
+  }
+  expect(await planetas(page)).toBe(6);
+  await expect(page.locator('[data-problema]')).toHaveCount(0);
+
+  const antes = await passou(page);
+  await expect.poll(() => passou(page)).toBeGreaterThan(antes);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: info.outputPath('sistema.png') });
+  const quadros = await page.evaluate(() => new Promise<number>((pronto) => {
+    let n = 0;
+    const inicio = performance.now();
+    const contar = (t: number) => { n++; if (t - inicio < 2000) requestAnimationFrame(contar); else pronto(Math.round((n * 1000) / (t - inicio))); };
+    requestAnimationFrame(contar);
+  }));
+  console.log(JSON.stringify({ quadrosDoSistema: quadros }));
+  expect(quadros).toBeGreaterThanOrEqual(30);
+  await botao(page, 'Pausar').click();
+  await page.waitForTimeout(300);
+  const parado = await passou(page);
+  await page.waitForTimeout(600);
+  expect(await passou(page)).toBe(parado);
+
+  await naLista(page, 'Planeta 1').click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('sistema-escolhido.png') });
+  await page.getByRole('radio', { name: 'Real', exact: true }).check({ force: true });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('sistema-real.png') });
+  await page.mouse.move(CENTRO.x, CENTRO.y);
+  for (let i = 0; i < 60; i++) await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('sistema-real-perto.png') });
+
+  await page.locator('#nome').fill('Azul');
+  await page.locator('#nome').press('Enter');
+  await expect(naLista(page, 'Azul')).toBeVisible();
+  await page.getByRole('button', { name: 'Excluir', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Excluir' }).click();
+  await expect.poll(() => planetas(page)).toBe(5);
+  await botao(page, 'Desfazer').click();
+  await expect.poll(() => planetas(page)).toBe(6);
+  await page.waitForTimeout(600);
+  await salvo(page);
+  await page.reload();
+  await expect(naLista(page, 'Azul')).toBeVisible();
+  expect(await planetas(page)).toBe(6);
+});
+
+test('um sistema instável termina em colisão, e Desfazer e Corrigir consertam', async ({ page }, info) => {
+  await ateAsPlacas(page);
+  await sortearTudo(page);
+  await botao(page, 'Ver sistema').click();
+  await novoPlaneta(page);
+  await levar(page, 'distancia', distancia(1.03));
+  await expect(page.locator('[data-aviso="orbita"]')).toContainText('Planeta 1');
+  await page.screenshot({ path: info.outputPath('instavel-painel.png') });
+  await botao(page, 'Criar planeta').click();
+  await expect(page.getByRole('dialog')).toContainText('Órbita instável');
+  await page.screenshot({ path: info.outputPath('instavel-dialogo.png') });
+  await botao(page, 'Criar mesmo assim').click();
+
+  await expect(page.locator('[data-simulacao="filme"]')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath('colisao-filme.png') });
+  await expect(page.locator('[data-noticia="colisao"]')).toBeVisible({ timeout: 40_000 });
+  await page.screenshot({ path: info.outputPath('colisao-fim.png') });
+  expect(await planetas(page)).toBe(1);
+  await abrirPlaneta(page, 'Planeta');
+  await aba(page, 'Placas').click();
+  expect(await placas(page)).toBe(0);
+  await botao(page, 'Ver sistema').click();
+
+  await page.getByRole('banner').getByRole('button', { name: 'Desfazer' }).click();
+  await expect.poll(() => planetas(page)).toBe(2);
+  await expect(page.locator('[data-problema="perto"], [data-problema="cruzam"]')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('instavel-sistema.png') });
+  await botao(page, 'mover Planeta 2').click();
+  await expect(page.locator('[data-problema]')).toHaveCount(0);
+  await abrirPlaneta(page);
+  await aba(page, 'Placas').click();
+  expect(await placas(page)).toBeGreaterThan(5); // o desenho voltou inteiro
+});
+
+test('com planetas, a estrela só muda depois de dois avisos', async ({ page }, info) => {
+  await ateAsPlacas(page);
+  await botao(page, 'Ver sistema').click();
+  await botao(page, 'Ver estrela').click();
+  await expect(page.locator('#massa')).toBeDisabled();
+  await expect(botao(page, 'Sortear estrela')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('estrela-bloqueada.png') });
+  await botao(page, 'Desbloquear a edição').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.locator('#massa')).toBeDisabled();
+  await botao(page, 'Desbloquear a edição').click();
+  await expect(page.getByRole('dialog')).toContainText('Planeta 1');
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Tem certeza');
+  await page.getByRole('dialog').getByRole('button', { name: 'Desbloquear' }).click();
+  await expect(page.locator('#massa')).toBeEnabled();
+  await levar(page, 'massa', 600);
+  await botao(page, 'Ver sistema').click();
+  await botao(page, 'Ver estrela').click();
+  await expect(page.locator('#massa')).toBeDisabled(); // sair da tela bloqueia de novo
+});
+
+test('o tempo é do sistema inteiro, e cada planeta o alcança ao ser aberto', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await ateAsPlacas(page);
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await botao(page, 'Ver sistema').click();
+  await ateAsPlacas(page);
+  await botao(page, 'Ver sistema').click();
+
+  await page.locator('#salto-do-sistema').selectOption('50');
+  await botao(page, 'Avançar no tempo').click();
+  await expect(page.locator('[data-momento-do-sistema="50"]')).toBeVisible();
+  // O que já tinha sido gerado avança sozinho; o que não tem desenho só avisa.
+  await abrirPlaneta(page);
+  await aba(page, 'Tempo').click();
+  await expect.poll(() => momento(page), { timeout: 60_000 }).toBe(50);
+  await refeito(page);
+  await botao(page, 'Ver sistema').click();
+  await abrirPlaneta(page, 'Planeta 2');
+  await sortearTudo(page);
+  await aba(page, 'Tempo').click();
+  await expect(page.locator('[data-aviso="atrasado"]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('atrasado.png') });
+  await page.locator('[data-aviso="atrasado"] button').click();
+  await expect.poll(() => momento(page), { timeout: 60_000 }).toBe(50);
+  await botao(page, 'Ver sistema').click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath('sistema-50.png') });
+  await page.locator('#momento-do-sistema').fill('0');
+  await expect(page.locator('[data-momento-do-sistema="0"]')).toBeVisible();
+  await abrirPlaneta(page);
+  await aba(page, 'Tempo').click();
+  await expect.poll(() => momento(page)).toBe(0);
 });

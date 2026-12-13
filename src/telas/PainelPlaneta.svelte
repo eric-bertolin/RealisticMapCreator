@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Sessao } from '../estado/sessao.svelte';
   import { RAIO_DA_TERRA_KM } from '../nucleo/constantes';
+  import type { Orbita } from '../nucleo/orbitas';
   import { GASES, limitesDoCorpo, mudarGas, nitrogenio, TERRA_DE_HOJE, type Corpo, type Gas } from '../nucleo/mundo';
   import { textos } from '../textos';
   import Dado from './Dado.svelte';
@@ -8,9 +9,11 @@
   import Opcoes from './Opcoes.svelte';
   import Parecer from './Parecer.svelte';
 
-  let { sessao, seguir }: { sessao: Sessao; seguir: () => void } = $props();
+  /** `criarInstavel`: o planeta foi criado assim mesmo, e a gravidade decide o resto. */
+  let { sessao, seguir, criarInstavel }: { sessao: Sessao; seguir: () => void; criarInstavel: () => void } = $props();
+  let instavel: HTMLDialogElement;
   type Medida = Exclude<keyof Corpo, 'giro'>;
-  const t = textos.mundo;
+  const t = textos.mundo, ts = textos.sistema;
 
   const c = $derived(sessao.corpo), m = $derived(sessao.mundo), temperatura = $derived(sessao.termometro);
   const limites = $derived(limitesDoCorpo(c, sessao.dadosDoInicio, sessao.soEarthlike));
@@ -28,13 +31,27 @@
     if (sim) void sessao.mudarCorpo(textos.acoes.corpo, sessao.escolhas.corpo);
   }
   function criar() {
-    if (!sessao.escolhas.corpoCriado) sessao.aplicar(textos.acoes.criarPlaneta, { corpoCriado: true });
+    if (!sessao.escolhas.corpoCriado) {
+      if (sessao.problemasDoPlaneta.some((p) => p.nivel === 'grave')) { instavel.showModal(); return; }
+      confirmar();
+    }
     seguir();
   }
+  const confirmar = () => sessao.aplicar(textos.acoes.criarPlaneta, { corpoCriado: true });
+
+  const orbita = $derived(sessao.orbita), lugar = $derived(sessao.problemasDoPlaneta.length ? sessao.lugarEstavel(sessao.escolhas.id, true) : null);
+  const outro = (ids: readonly string[]) => sessao.sistema.planetas.find((p) => p.id !== sessao.escolhas.id && ids.includes(p.id))?.nome ?? '';
+  const explicar = (p: (typeof sessao.problemasDoPlaneta)[number]) =>
+    (p.tipo === 'estrela' ? ts.problemas.estrela(sessao.escolhas.nome) : ts.problemas[p.tipo](sessao.escolhas.nome, outro(p.ids)));
 </script>
 
 {#snippet controle(nome: Medida, rotulo: string, texto: string, log = false)}
   <Deslizador id={nome} nome={rotulo} {texto} valor={c[nome]} faixa={limites[nome]} {log} aoMover={mover(nome)} aoSoltar={soltar(nome)} />
+{/snippet}
+{#snippet angulo(nome: keyof Orbita, rotulo: string, maior: number)}
+  <Deslizador id={nome} nome={rotulo} texto={t.angulo(orbita[nome])} valor={orbita[nome]} faixa={[0, maior]}
+    aoMover={(v) => { sessao.rascunhoDaOrbita = { ...orbita, [nome]: v }; }}
+    aoSoltar={(v) => { sessao.rascunhoDaOrbita = null; sessao.aplicar(textos.acoes.orbita, { orbita: { ...sessao.escolhas.orbita, [nome]: v } }); }} />
 {/snippet}
 
 <label class="marca"><input type="checkbox" checked={sessao.soEarthlike} onchange={(ev) => limitar(ev.currentTarget.checked)} />{t.soEarthlike}</label>
@@ -51,6 +68,21 @@
 <h2>{t.orbita}</h2>
 {@render controle('distancia', t.distancia, t.ua(c.distancia), true)}
 {@render controle('excentricidade', t.excentricidade, t.alongada(c.excentricidade))}
+{#if sessao.problemasDoPlaneta.length}
+  <div class="aviso" class:grave={sessao.problemasDoPlaneta[0]!.nivel === 'grave'} data-aviso="orbita">
+    {#each sessao.problemasDoPlaneta as p (p.tipo + p.ids.join())}<p>{explicar(p)}</p>{/each}
+    {#if lugar === null}<p>{ts.semLugar}</p>
+    {:else}<button type="button" onclick={() => sessao.corrigir(sessao.escolhas.id, true)}>{ts.corrigir} {ts.mover(sessao.escolhas.nome, lugar)}</button>{/if}
+  </div>
+{/if}
+<details>
+  <summary>{t.lugar}</summary>
+  <p class="ajuda">{t.lugarAjuda}</p>
+  {@render angulo('posicao', t.posicao, 360)}
+  {@render angulo('periastro', t.periastro, 360)}
+  {@render angulo('plano', t.plano, 45)}
+  {@render angulo('no', t.no, 360)}
+</details>
 <Opcoes nome={t.giro} opcoes={[['auto', t.giros.auto], ['livre', t.giros.livre], ['travado', t.giros.travado]] as const}
   valor={c.giro} aoMudar={(giro) => void sessao.mudarCorpo(textos.acoes.corpo, { ...c, giro })} />
 <p class="ajuda" data-giro={m.travada ? 'travada' : 'livre'}>{t.giroAjuda[c.giro](m.travada)}</p>
@@ -96,3 +128,24 @@
     <p class="aviso" data-incerto><strong>{t.incerto}.</strong> {t.incertoAjuda} {sessao.incertezas.map((x) => t.incertezas[x]).join(', ')}.</p>
   {/if}
 </Parecer>
+
+<dialog bind:this={instavel} aria-labelledby="instavel-titulo">
+  <h2 id="instavel-titulo">{ts.instavel}</h2>
+  {#each sessao.problemasDoPlaneta as p (p.tipo + p.ids.join())}<p>{explicar(p)}</p>{/each}
+  <p>{ts.instavelTexto}</p>
+  <div class="linha botoes">
+    <button type="button" onclick={() => instavel.close()}>{ts.voltar}</button>
+    <button type="button" onclick={() => { instavel.close(); confirmar(); criarInstavel(); }}>{ts.criarAssim}</button>
+    {#if lugar !== null}
+      <button type="button" class="principal" onclick={async () => { instavel.close(); await sessao.corrigir(sessao.escolhas.id, true); }}>{ts.corrigir.replace(':', '')}</button>
+    {/if}
+  </div>
+</dialog>
+
+<style>
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--texto-fraco); }
+  .aviso.grave { background: #2c1512; border-color: var(--erro); }
+  .aviso button { height: auto; padding: 6px 10px; text-align: left; }
+  .botoes { flex-wrap: wrap; }
+</style>

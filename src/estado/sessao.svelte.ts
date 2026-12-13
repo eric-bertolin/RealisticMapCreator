@@ -1,16 +1,21 @@
 /**
- * Planeta aberto: aplica as ações do usuário, guarda o desfazer, pede os
- * cálculos e salva sozinho. É a única parte que muda os dados.
+ * Sistema e planeta abertos: aplica as ações do usuário, guarda o desfazer, pede
+ * os cálculos e salva sozinho. É a única parte que muda os dados.
  */
+import { VERSAO_DOS_CALCULOS, blocosDoPlaneta } from '../armazenamento/formato';
 import type { Armazenamento } from '../armazenamento/banco';
+import { ORBITA } from '../nucleo/constantes';
 import { GRADE_MEDIA } from '../nucleo/grade';
-import { faixaDeMar, parteDeMar } from '../nucleo/continentes';
+import { faixaDeMar, parteDeMar, type Continentes } from '../nucleo/continentes';
 import { lerIdade } from '../nucleo/envelhecer';
 import { ajustarEstrela, avaliarEstrela, calcularEstrela, sortearEstrela, type Estrela } from '../nucleo/estrela';
 import {
-  ajustarCorpo, avaliarHumanos, avaliarVida, calcularMundo, condicoesDe, incertezas, mudarGas, sortearCorpo, type Corpo, type Situacao,
+  ajustarCorpo, avaliarHumanos, avaliarVida, calcularMundo, condicoesDe, incertezas, limitesDoCorpo, mudarGas, sortearCorpo,
+  type Corpo, type DadosDoMundo, type EstadoDaAgua, type Nivel, type Situacao,
 } from '../nucleo/mundo';
 import type { Estimativa } from '../nucleo/clima';
+import type { Desfecho } from '../nucleo/gravidade';
+import type { Orbita } from '../nucleo/orbitas';
 import { sortearGiros } from '../nucleo/placas';
 import { criarSorteio } from '../nucleo/sorteio';
 import { Equipe, gerarPlaneta } from '../processos/gerarPlaneta';
@@ -18,11 +23,16 @@ import { foiCancelado, Processador } from '../processos/processador';
 import { buscarTabelas } from '../processos/radiacao';
 import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from '../processos/tarefas';
 import { textos } from '../textos';
+import { Conversor, type Gerado } from './conversor';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import {
-  Conversor, condicoesDasEscolhas, envelhecidos, escolhasIniciais, instanteDe, mapasDe, mapasDoInicio, mesmoRelevo, mudarEscolhas, novaSemente,
-  paraDesenho, trocarEstrela, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
+  condicoesDasEscolhas, envelhecidos, escolhasIniciais, instanteDe, mapasDe, mapasDoInicio, mesmoRelevo, mudarEscolhas, novaSemente,
+  paraDesenho, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
 } from './planeta';
+import {
+  acharPlaneta, alcance, aplicarDesfecho, astrosDe, atrasado, comPlanetaNovo, criados, distanciaCorrigida, estrelaDoMomento, momentoMaisPerto, mudarEstrela,
+  nomeLivre, planetaNoMomento, problemasDe, sistemaInicial, trocarPlaneta, type Sistema,
+} from './sistema';
 
 const ESPERA_PARA_SALVAR_MS = 400;
 /** Parte de terra suposta enquanto não há continentes: a da Terra. */
@@ -36,6 +46,16 @@ const PEDACO = 50;
 /** Uma mudança no passado que apaga o que vem depois espera a resposta do usuário. */
 export interface Pergunta { perde: 'depois' | 'tudo'; momento: number; ate: number; aceitar(): void }
 
+/** O que a tela do sistema mostra de cada planeta. */
+export interface Ficha { id: string; corpo: Corpo; mundo: DadosDoMundo; media: number; agua: EstadoDaAgua; vida: Nivel; humanos: Nivel }
+
+/** O que a última simulação fez, para contar ao usuário. */
+export interface Noticia { tipo: Desfecho['tipo']; anos: number; envolvidos: string[]; mudaram: string[];
+  /** Dois que continuam quase na mesma órbita sem se tocar. */
+  revezam: string[] }
+
+const TENTATIVAS_DO_DADO = 30;
+
 const momentoSalvo = (i: Pick<Instante, 'estado' | 'edicao'> | null): MomentoSalvo | null => i?.estado ? {
   estado: i.estado, edicao: i.edicao?.placas ? { placas: i.edicao.placas, giros: i.edicao.giros, continentes: i.edicao.continentes } : null,
 } : null;
@@ -44,7 +64,12 @@ const momentoSalvo = (i: Pick<Instante, 'estado' | 'edicao'> | null): MomentoSal
 type Tempos = Record<'previa' | 'relevo' | 'completo', number | null>;
 
 export class Sessao {
-  escolhas = $state.raw<Escolhas>(escolhasIniciais());
+  sistema = $state.raw<Sistema>(sistemaInicial());
+  /** Planeta aberto. Continua aberto enquanto o usuário olha o sistema, para voltar sem refazer nada. */
+  aberto = $state<string | null>(null);
+  /** Sem planeta aberto, valores iniciais que não são salvos. */
+  #nenhum = $derived(escolhasIniciais(this.sistema.estrela));
+  escolhas = $derived<Escolhas>(acharPlaneta(this.sistema, this.aberto) ?? this.#nenhum);
   relevo = $state.raw<RelevoParaTela | null>(null);
   /** Sempre do mesmo planeta que `relevo`. Nulo até ficar pronto. */
   clima = $state.raw<ClimaParaTela | null>(null);
@@ -64,6 +89,9 @@ export class Sessao {
   /** Valores de um controle que ainda está sendo arrastado. */
   rascunhoDaEstrela = $state.raw<Estrela | null>(null);
   rascunhoDoCorpo = $state.raw<Corpo | null>(null);
+  rascunhoDaOrbita = $state.raw<Orbita | null>(null);
+  /** O usuário passou pelos dois avisos e pode mudar a estrela com planetas no sistema. Não é salvo. */
+  desbloqueada = $state(false);
   /** Temperatura aproximada do planeta que está nos controles. */
   estimativa = $state.raw<Estimativa | null>(null);
   ajustandoCo2 = $state(false);
@@ -75,14 +103,27 @@ export class Sessao {
   /** Momento visto enquanto o controle do tempo é arrastado. */
   visto = $state.raw<(Mapas & { momento: number }) | null>(null);
 
-  #linha = new LinhaDeAcoes<Escolhas>(this.escolhas);
+  /** Planetas na tela do sistema, pelo identificador. */
+  fichas = $state.raw<ReadonlyMap<string, Ficha>>(new Map());
+  /** Progresso da simulação da gravidade, de 0 a 1. */
+  simulacao = $state<number | null>(null);
+  noticia = $state.raw<Noticia | null>(null);
+
+  #linha = new LinhaDeAcoes<Sistema>(this.sistema);
   #equipe = new Equipe();
   #armazenamento: Armazenamento;
   #conversor = new Conversor(textos.nomes.galaxia);
   #controle: AbortController | undefined;
   #sorteio: AbortController | undefined;
-  /** Escolhas que deram origem ao relevo da tela, e a foto dele. */
-  #origem = $state.raw<{ escolhas: Escolhas; foto: Foto } | null>(null);
+  /** Escolhas que deram origem ao relevo da tela. */
+  #origem = $state.raw<{ escolhas: Escolhas } | null>(null);
+  /** O último resultado completo de cada planeta, para o save saber se ele ainda vale. */
+  #gerados = new Map<string, Gerado & { escolhas: Escolhas }>();
+  /** Planetas que o usuário já gerou: são refeitos sozinhos ao abrir ou mudar de momento. */
+  #refazer = new Set<string>();
+  #lendo = new Map<string, Promise<Escolhas>>();
+  #simulando: AbortController | undefined;
+  #contasDasFichas = new Map<string, Promise<Estimativa>>();
   #espera: ReturnType<typeof setTimeout> | undefined;
   #gravacao: Promise<void> = Promise.resolve();
 
@@ -90,15 +131,27 @@ export class Sessao {
   podeGerar = $derived(paraDesenho(this.escolhas) !== null);
 
   /** O que está nos controles: vale para o começo. */
-  estrela = $derived(this.rascunhoDaEstrela ?? this.escolhas.estrela);
+  estrela = $derived(this.rascunhoDaEstrela ?? this.sistema.estrela);
   corpo = $derived(this.rascunhoDoCorpo ?? this.escolhas.corpo);
+  orbita = $derived(this.rascunhoDaOrbita ?? this.escolhas.orbita);
   dadosDoInicio = $derived(calcularEstrela(this.estrela));
   #arrastando = $derived(this.rascunhoDaEstrela !== null || this.rascunhoDoCorpo !== null);
   #naTela = $derived(this.visto ? { ...this.escolhas, momento: this.visto.momento } : this.escolhas);
   /** A estrela e o planeta no momento da tela. Mexer nos controles volta ao começo. */
   hoje = $derived(this.#arrastando ? { estrela: this.estrela, corpo: this.corpo, restante: 1 } : envelhecidos(this.#naTela));
   dados = $derived(calcularEstrela(this.hoje.estrela));
-  parecerDaEstrela = $derived(avaliarEstrela(this.hoje.estrela, this.dados));
+  /** A estrela no momento do sistema, para as telas dela. */
+  #estrelaHoje = $derived(this.rascunhoDaEstrela ?? estrelaDoMomento(this.sistema));
+  dadosDaEstrela = $derived(calcularEstrela(this.#estrelaHoje));
+  parecerDaEstrela = $derived(avaliarEstrela(this.#estrelaHoje, this.dadosDaEstrela));
+  criados = $derived(criados(this.sistema));
+  estrelaBloqueada = $derived(this.criados.length > 0 && !this.desbloqueada);
+  alcance = $derived(alcance(this.sistema));
+  atrasado = $derived(this.aberto !== null && this.escolhas.corpoCriado && atrasado(this.sistema, this.escolhas));
+  problemas = $derived(problemasDe(this.sistema, astrosDe(this.sistema)));
+  /** Com os valores que estão nos controles, mesmo antes de o planeta ser criado. */
+  #astros = $derived(astrosDe(this.sistema, { id: this.escolhas.id, corpo: this.corpo, orbita: this.orbita }));
+  problemasDoPlaneta = $derived(problemasDe(this.sistema, this.#astros).filter((p) => (p.ids as string[]).includes(this.escolhas.id)));
   mundo = $derived(calcularMundo(this.hoje.corpo, this.hoje.estrela, this.dados));
   condicoes = $derived(condicoesDe(this.hoje.corpo, this.dados, this.mundo));
   incertezas = $derived(incertezas(this.condicoes, this.hoje.corpo.metano));
@@ -112,7 +165,7 @@ export class Sessao {
     corpo: this.hoje.corpo, estrela: this.hoje.estrela, dados: this.dados, mundo: this.mundo,
     agua: this.escolhas.agua * this.hoje.restante, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro,
   });
-  vida = $derived(avaliarVida(this.#situacao, this.parecerDaEstrela.permite));
+  vida = $derived(avaliarVida(this.#situacao, avaliarEstrela(this.hoje.estrela, this.dados).permite));
   humanos = $derived(avaliarHumanos(this.#situacao));
   #terra = $derived(this.escolhas.continentes ? 1 - parteDeMar(this.escolhas.continentes, GRADE_MEDIA) : TERRA_SUPOSTA);
 
@@ -128,43 +181,116 @@ export class Sessao {
 
   constructor(armazenamento: Armazenamento) { this.#armazenamento = armazenamento; }
 
-  /** Reabre o último planeta. O relevo não é salvo: se já existia, é refeito. Devolve se havia relevo. */
+  /** Reabre a última galáxia. Os planetas só são lidos quando o usuário os abre. Devolve se havia uma. */
   async abrir(): Promise<boolean> {
     try {
-      const guardado = await this.#armazenamento.abrirUltimo();
-      if (!guardado) return false;
-      const conversor = new Conversor(guardado.save.nome, guardado.save);
-      const lido = conversor.deSave(guardado.blocos);
-      // O usuário pode ter começado a desenhar enquanto o banco abria.
+      const save = await this.#armazenamento.abrirUltimo();
+      if (!save) return false;
+      const conversor = new Conversor(save.nome, save), lido = conversor.deSave();
+      // O usuário pode ter começado a criar enquanto o banco abria.
       if (!lido || this.#linha.paraDesfazer) return false;
       this.#conversor = conversor;
-      this.#linha = new LinhaDeAcoes(lido.momento ? await this.#noMomento(lido.escolhas, lido.momento) : lido.escolhas);
+      this.#linha = new LinhaDeAcoes(lido);
       this.#mostrarAtual();
       this.salvamento = 'salvo';
-      this.formulasMudaram = lido.relevo && lido.formulasAntigas;
-      if (lido.relevo && !lido.formulasAntigas) void this.gerar();
-      return lido.relevo;
+      return lido.estrelaCriada;
     } catch {
       this.erro = textos.planeta.naoAbriu;
       return false;
     }
   }
 
-  /** Se a mudança apaga parte da história, espera a confirmação do usuário. */
+  /** Lê os mapas de um planeta salvo. Todas as versões do desfazer passam a ter o planeta completo. */
+  #carregar(e: Escolhas): Promise<Escolhas> {
+    if (!e.fechado) return Promise.resolve(e);
+    let leitura = this.#lendo.get(e.id);
+    if (!leitura) {
+      leitura = this.#ler(e).finally(() => this.#lendo.delete(e.id));
+      this.#lendo.set(e.id, leitura);
+    }
+    return leitura;
+  }
+  async #ler(e: Escolhas): Promise<Escolhas> {
+    const { fechado } = e, blocos = await this.#armazenamento.lerBlocos(this.#conversor.id, blocosDoPlaneta(fechado!).map((r) => r.id));
+    const lido = this.#conversor.abrir(e, blocos), pronto = lido.momento ? await this.#noMomento(lido.escolhas, lido.momento) : lido.escolhas;
+    if (lido.gerado) {
+      this.#gerados.set(e.id, { ...lido.gerado, escolhas: pronto });
+      if (lido.gerado.versao === VERSAO_DOS_CALCULOS) this.#refazer.add(e.id);
+    }
+    this.#linha.mapear((s) => (s.planetas.some((p) => p.fechado === fechado)
+      ? { ...s, planetas: s.planetas.map((p) => (p.fechado === fechado ? { ...pronto, nome: p.nome, orbita: p.orbita } : p)) } : s));
+    this.sistema = this.#linha.atual;
+    return acharPlaneta(this.sistema, e.id) ?? pronto;
+  }
+  async #carregarTodos(): Promise<void> { for (const e of this.sistema.planetas) await this.#carregar(e); }
+
+  /** Abre um planeta no momento do sistema. Se já tinha sido gerado, é refeito. Devolve se ele tem relevo. */
+  async abrirPlaneta(id: string): Promise<boolean> {
+    if (id !== this.aberto) this.#soltarPlaneta();
+    this.aberto = id;
+    this.#busca?.abort();
+    this.rascunhoDoCorpo = this.rascunhoDaOrbita = null;
+    try {
+      let e = await this.#carregar(acharPlaneta(this.sistema, id)!);
+      const alvo = momentoMaisPerto(e, this.sistema.momento);
+      if (this.aberto === id && alvo !== e.momento) {
+        const novo = await this.#noMomento(e, alvo);
+        if (this.aberto !== id || this.escolhas !== e) return false;
+        this.#linha.substituir({ ...this.sistema, planetas: this.sistema.planetas.map((p) => (p === e ? novo : p)) });
+        this.#aposMudar();
+        e = novo;
+      }
+      if (this.aberto !== id) return false;
+      const gerado = this.#gerados.get(id);
+      this.formulasMudaram = !!gerado && gerado.versao < VERSAO_DOS_CALCULOS && mesmoRelevo(gerado.escolhas, e);
+      if (!this.#refazer.has(id)) return this.formulasMudaram;
+      if (atrasado(this.sistema, e) && paraDesenho(e)) { if (this.avanco === null) void this.avancar(this.sistema.momento - e.momento); }
+      else if (!this.relevoAtual && this.progresso === null) void this.gerar();
+      return paraDesenho(e) !== null;
+    } catch (erro) {
+      if (!foiCancelado(erro)) this.erro = textos.planeta.naoLeu;
+      return false;
+    }
+  }
+
+  /** Para os cálculos do planeta aberto e esquece o relevo dele. Os dados continuam no sistema. */
+  #soltarPlaneta(): void {
+    this.#busca?.abort();
+    this.#avancando?.abort();
+    this.#sorteio?.abort();
+    this.cancelar();
+    this.aberto = null;
+    this.relevo = this.clima = this.visto = this.estimativa = null;
+    this.#origem = null;
+    this.formulasMudaram = false;
+    this.erro = '';
+    this.tempoDoAvanco = null;
+    this.tempos = { previa: null, relevo: null, completo: null };
+  }
+
+  /** Muda o planeta aberto. Se a mudança apaga parte da história, espera a confirmação do usuário. */
   aplicar(acao: string, mudancas: Partial<Escolhas>): void {
-    const { novas, perde } = mudarEscolhas(this.escolhas, mudancas), { momento } = this.escolhas;
+    if (this.aberto && !this.escolhas.fechado) this.#mudarPlaneta(acao, this.escolhas, mudancas);
+  }
+
+  #mudarPlaneta(acao: string, e: Escolhas, mudancas: Partial<Escolhas>): void {
+    const { novas, perde } = mudarEscolhas(e, mudancas);
     if (perde === 'nada') this.#registrar(acao, novas);
-    else this.pergunta = { perde, momento, ate: this.ultimo, aceitar: () => { this.pergunta = null; this.#registrar(acao, novas); } };
+    else this.pergunta = { perde, momento: e.momento, ate: ultimoMomento(e), aceitar: () => { this.pergunta = null; this.#registrar(acao, novas); } };
   }
 
   /** A mudança não vale: os painéis e o globo voltam ao que estava salvo. */
   recusar(): void {
     this.pergunta = null;
-    this.escolhas = { ...this.escolhas };
+    this.rascunhoDoCorpo = null;
+    if (this.aberto) this.sistema = trocarPlaneta(this.sistema, { ...this.escolhas });
   }
 
-  #registrar(acao: string, escolhas: Escolhas): void {
-    this.#linha.aplicar(acao, escolhas);
+  /** Com vários planetas, o Desfazer diz de qual é a ação. */
+  #nomeDaAcao(acao: string, e: Escolhas): string { return this.sistema.planetas.length > 1 ? `${acao} (${e.nome})` : acao; }
+  #registrar(acao: string, e: Escolhas): void { this.#registrarSistema(this.#nomeDaAcao(acao, e), trocarPlaneta(this.sistema, e)); }
+  #registrarSistema(acao: string, sistema: Sistema): void {
+    this.#linha.aplicar(acao, sistema);
     this.#aposMudar();
   }
 
@@ -188,14 +314,9 @@ export class Sessao {
     return { ...e, ...await this.#mapasEm(e, momento), momento, inicio: momento ? mapasDoInicio(e) : null };
   }
 
-  /** Foto mais próxima de um momento qualquer. */
-  #fotoPerto(momento: number): number {
-    return [0, ...this.escolhas.fotos.map((f) => f.momentoMa)].reduce((a, b) => (Math.abs(b - momento) < Math.abs(a - momento) ? b : a));
-  }
-
   /** Mostra os continentes de um momento, sem sair do que está aberto. Só o último pedido aparece. */
   async espiar(momento: number): Promise<void> {
-    const alvo = this.#fotoPerto(momento), pedido = ++this.#pedido;
+    const alvo = momentoMaisPerto(this.escolhas, momento), pedido = ++this.#pedido;
     try {
       const mapas = await this.#mapasEm(this.escolhas, alvo);
       if (pedido === this.#pedido) this.visto = { ...mapas, momento: alvo };
@@ -206,16 +327,17 @@ export class Sessao {
 
   /** Vai até um momento que já existe. Se o planeta já tinha sido gerado, ele é refeito lá. */
   async irPara(momento: number): Promise<void> {
-    const e = this.escolhas, alvo = this.#fotoPerto(momento), pedido = ++this.#pedido;
+    const e = this.escolhas, alvo = momentoMaisPerto(this.escolhas, momento), pedido = ++this.#pedido;
     try {
       if (alvo !== e.momento) {
         const novas = await this.#noMomento(e, alvo);
         if (pedido !== this.#pedido || e !== this.escolhas) return;
-        this.#linha.substituir(novas);
+        this.#linha.substituir(trocarPlaneta(this.sistema, novas));
         this.#aposMudar();
       }
       this.visto = null;
-      if (this.relevo && !this.relevoAtual) void this.gerar();
+      if (this.sistema.momento !== alvo) this.irNoSistema(alvo);
+      if (this.#refazer.has(e.id) && !this.relevoAtual) void this.gerar();
     } catch (erro) {
       this.visto = null;
       if (!foiCancelado(erro)) this.erro = textos.tempo.erro;
@@ -273,9 +395,13 @@ export class Sessao {
         return { ...f, resumo: { co2, temperatura, perdida, ...resumos[i]! } };
       })];
       const chegou = fotos.at(-1)!.momentoMa, fim = { ...e, inicio, fotos, refazerAte: e.refazerAte && chegou < e.refazerAte ? e.refazerAte : null };
-      this.#registrar(textos.acoes.avancar, await this.#noMomento(fim, chegou));
+      const novo = await this.#noMomento(fim, chegou);
+      if (e !== this.escolhas) return;
+      // Um planeta que estava atrasado se aproxima do momento do sistema, sem puxá-lo de volta.
+      const momento = Math.max(this.sistema.momento, chegou);
+      this.#registrarSistema(this.#nomeDaAcao(textos.acoes.avancar, e), { ...trocarPlaneta(this.sistema, novo), momento });
       this.tempoDoAvanco = (performance.now() - antes) / 1000;
-      if (this.relevo) void this.gerar();
+      if (this.#refazer.has(e.id)) void this.gerar();
     } catch (erro) {
       if (!foiCancelado(erro)) this.erro = textos.tempo.erro;
     } finally {
@@ -285,13 +411,125 @@ export class Sessao {
 
   pararDeAvancar(): void { this.#avancando?.abort(); }
 
-  desfazer(): void { if (this.#linha.desfazer()) this.#aposMudar(); }
-  refazer(): void { if (this.#linha.refazer()) this.#aposMudar(); }
+  /** Devolvem o planeta que mudou, quando não é o que está aberto, para a tela poder mostrá-lo. */
+  desfazer(): string | null { return this.#voltar(() => this.#linha.desfazer()); }
+  refazer(): string | null { return this.#voltar(() => this.#linha.refazer()); }
+  #voltar(mover: () => boolean): string | null {
+    const antes = this.sistema, aberto = this.escolhas.id;
+    if (!mover()) return null;
+    this.noticia = null;
+    this.#aposMudar();
+    const mudaram = this.sistema.planetas.filter((p) => acharPlaneta(antes, p.id) !== p);
+    return mudaram.length === 1 && mudaram[0]!.id !== aberto ? mudaram[0]!.id : null;
+  }
 
-  /** A estrela continua a mesma. */
-  novo(): void {
-    const { estrela, estrelaCriada } = this.escolhas, novas = escolhasIniciais();
-    this.#registrar(textos.acoes.novo, { ...novas, ...trocarEstrela(novas, estrela), estrelaCriada });
+  criarEstrela(): void {
+    if (!this.sistema.estrelaCriada) this.#registrarSistema(textos.acoes.criarEstrela, { ...this.sistema, estrelaCriada: true });
+  }
+
+  /** Começa um planeta, ou volta ao que ainda não foi confirmado. */
+  async novoPlaneta(): Promise<void> {
+    const rascunho = this.sistema.planetas.find((p) => !p.corpoCriado);
+    if (rascunho) { await this.abrirPlaneta(rascunho.id); return; }
+    const { sistema, id } = comPlanetaNovo(this.sistema, nomeLivre(this.sistema, textos.nomes.numerado));
+    this.#soltarPlaneta();
+    this.#registrarSistema(textos.acoes.novo, sistema);
+    this.aberto = id;
+  }
+
+  async excluirPlaneta(id: string): Promise<void> {
+    try {
+      const e = await this.#carregar(acharPlaneta(this.sistema, id)!);
+      this.#registrarSistema(textos.acoes.excluir(e.nome), { ...this.sistema, planetas: this.sistema.planetas.filter((p) => p.id !== id) });
+    } catch { this.erro = textos.planeta.naoLeu; }
+  }
+
+  renomearPlaneta(id: string, nome: string): void {
+    const e = acharPlaneta(this.sistema, id);
+    if (e && nome && nome !== e.nome) this.#registrarSistema(textos.acoes.renomear, trocarPlaneta(this.sistema, { ...e, nome }));
+  }
+
+  /** Muda só o momento. Cada planeta é levado até ele quando for aberto. Como em um planeta, não entra no Desfazer. */
+  irNoSistema(momento: number): void {
+    this.#linha.substituir({ ...this.sistema, momento });
+    this.#aposMudar();
+  }
+
+  /** Lugar estável mais próximo para um planeta, ou nulo. O aberto vale com os controles como estão. */
+  lugarEstavel(id: string, doPainel = false): number | null {
+    return distanciaCorrigida(this.sistema, doPainel ? this.#astros : astrosDe(this.sistema), id);
+  }
+  async corrigir(id: string, doPainel = false): Promise<void> {
+    const distancia = this.lugarEstavel(id, doPainel), rascunho = doPainel ? this.corpo : null;
+    if (distancia === null) return;
+    try {
+      const e = await this.#carregar(acharPlaneta(this.sistema, id)!);
+      this.#mudarPlaneta(textos.acoes.corrigir, e, { corpo: { ...(rascunho ?? e.corpo), distancia } });
+    } catch { this.erro = textos.planeta.naoLeu; }
+  }
+
+  /** Calcula a gravidade a partir de como o sistema está na tela. Não muda nada: isso é de `aplicarDesfecho`. */
+  async simular(anos: number): Promise<Desfecho | null> {
+    this.#simulando?.abort();
+    const meu = (this.#simulando = new AbortController());
+    this.erro = '';
+    this.noticia = null;
+    this.simulacao = 0;
+    try {
+      await this.#carregarTodos();
+      const s = this.sistema;
+      const d = await this.#equipe.proximo().executar('gravidade', {
+        massaDaEstrela: s.estrela.massa, raioDaEstrela: this.dadosDaEstrela.raio, astros: astrosDe(s), anos,
+      }, { sinal: meu.signal, aoProgredir: (v) => { this.simulacao = v; } });
+      return s === this.sistema ? d : null;
+    } catch (e) {
+      if (!foiCancelado(e)) this.erro = textos.sistema.erro;
+      return null;
+    } finally {
+      if (this.#simulando === meu) this.simulacao = null;
+    }
+  }
+  pararDeSimular(): void { this.#simulando?.abort(); }
+
+  aplicarDesfecho(d: Desfecho): void {
+    const antes = this.sistema, nome = (id: string) => acharPlaneta(antes, id)?.nome ?? '', { sistema, mudaram } = aplicarDesfecho(antes, d);
+    if (d.tipo !== 'estavel') this.#registrarSistema(textos.acoes.desfechos[d.tipo], sistema);
+    this.noticia = { tipo: d.tipo, anos: d.anos, envolvidos: d.envolvidos.map(nome), mudaram: mudaram.map(nome),
+      revezam: d.tipo === 'estavel' ? this.problemas.find((p) => p.tipo === 'perto' && p.folga < ORBITA.mesmaOrbita)?.ids.map(nome) ?? [] : [] };
+  }
+
+  /** Temperatura e vida de cada planeta, para a tela do sistema. Só refaz as contas do que mudou. */
+  async fichar(): Promise<void> {
+    const s = this.sistema;
+    try {
+      const tabelas = await buscarTabelas();
+      const prontas = await Promise.all(criados(s).map(async (e): Promise<[string, Ficha]> => {
+        const { estrela, corpo, restante } = planetaNoMomento(s, e), dados = calcularEstrela(estrela), mundo = calcularMundo(corpo, estrela, dados);
+        const condicoes = condicoesDe(corpo, dados, mundo), chave = JSON.stringify(condicoes);
+        let conta = this.#contasDasFichas.get(chave);
+        if (!conta) this.#contasDasFichas.set(chave, (conta = this.#ajudante.executar('estimativa', { condicoes, terra: TERRA_SUPOSTA, tabelas })));
+        const termometro = await conta;
+        const situacao: Situacao = { corpo, estrela, dados, mundo, agua: e.agua * restante, crostaUnica: e.crostaUnica, termometro };
+        return [e.id, {
+          id: e.id, corpo, mundo, media: termometro.media, agua: termometro.agua,
+          vida: avaliarVida(situacao, avaliarEstrela(estrela, dados).permite).nivel, humanos: avaliarHumanos(situacao).nivel,
+        }];
+      }));
+      if (s === this.sistema) this.fichas = new Map(prontas);
+    } catch (e) {
+      if (!foiCancelado(e)) this.erro = textos.mundo.semEstimativa;
+    }
+  }
+
+  /** Continentes de um planeta no momento do sistema. De um planeta fechado, lê só esse mapa. */
+  async continentesDe(e: Escolhas): Promise<Continentes | null> {
+    const momento = momentoMaisPerto(e, this.sistema.momento);
+    if (!e.fechado) return (await this.#mapasEm(e, momento)).continentes;
+    const f = momento ? e.fechado.historico.find((q) => q.momentoMa === momento) : undefined;
+    const estado = f?.edicao ? undefined : f?.camadas.estado, ref = f?.edicao?.continentes ?? estado ?? e.fechado.desenho?.continentes;
+    if (!ref) return null;
+    const bloco = (await this.#armazenamento.lerBlocos(this.#conversor.id, [ref.id])).get(ref.id) as Uint8Array<ArrayBuffer>;
+    return estado ? (await this.#equipe.proximo().executar('abrirFoto', { estado: bloco })).continentes : bloco;
   }
 
   /** Chamado a cada mudança nos controles. Uma conta por vez: só a última que esperava é feita. */
@@ -316,10 +554,19 @@ export class Sessao {
     }
   }
 
+  /** A estrela é de todos: cada planeta recomeça a própria história. */
   mudarEstrela(acao: string, estrela: Estrela): void {
     this.rascunhoDaEstrela = null;
+    if (this.estrelaBloqueada) return;
     this.#busca?.abort();
-    this.aplicar(acao, trocarEstrela(this.escolhas, ajustarEstrela(estrela, this.soEarthlike)));
+    const mudar = () => this.#registrarSistema(acao, mudarEstrela(this.sistema, ajustarEstrela(estrela, this.soEarthlike)));
+    if (this.sistema.planetas.some((p) => p.fechado)) void this.#carregarTodos().then(mudar, () => { this.erro = textos.planeta.naoLeu; });
+    else mudar();
+  }
+
+  /** Chamado depois dos dois avisos. */
+  async desbloquearEstrela(): Promise<void> {
+    try { await this.#carregarTodos(); this.desbloqueada = true; } catch { this.erro = textos.planeta.naoLeu; }
   }
 
   sortearEstrela(): void {
@@ -327,10 +574,10 @@ export class Sessao {
   }
 
   /** Com a opção earthlike, o CO₂ acompanha as outras mudanças. `acharCo2` pede a busca mesmo sem ela. */
-  async mudarCorpo(acao: string, corpo: Corpo, acharCo2 = this.soEarthlike): Promise<void> {
+  async mudarCorpo(acao: string, corpo: Corpo, acharCo2 = this.soEarthlike, outras: Partial<Escolhas> = {}): Promise<void> {
     const ajustado = this.soEarthlike ? ajustarCorpo(corpo, calcularEstrela(this.escolhas.estrela), true) : corpo;
     this.#busca?.abort();
-    if (!acharCo2) { this.rascunhoDoCorpo = null; this.aplicar(acao, { corpo: ajustado }); return; }
+    if (!acharCo2) { this.rascunhoDoCorpo = null; this.aplicar(acao, { ...outras, corpo: ajustado }); return; }
     const minha = (this.#busca = new AbortController());
     this.rascunhoDoCorpo = ajustado;
     this.ajustandoCo2 = true;
@@ -340,7 +587,7 @@ export class Sessao {
       }, { sinal: minha.signal });
       if (this.#busca !== minha || minha.signal.aborted) return;
       this.rascunhoDoCorpo = null;
-      this.aplicar(acao, { corpo: mudarGas(ajustado, 'co2', co2) });
+      this.aplicar(acao, { ...outras, corpo: mudarGas(ajustado, 'co2', co2) });
     } catch (e) {
       if (this.#busca === minha) this.rascunhoDoCorpo = null;
       if (!foiCancelado(e)) this.erro = textos.mundo.semEstimativa;
@@ -349,8 +596,19 @@ export class Sessao {
     }
   }
 
+  /** Sorteia até achar uma órbita sem problemas com as vizinhas. Se não houver lugar, o aviso aparece. */
   sortearCorpo(): Promise<void> {
-    return this.mudarCorpo(textos.acoes.sortearCorpo, sortearCorpo(criarSorteio(novaSemente(), 'corpo'), this.dadosDoInicio, this.soEarthlike));
+    const s = criarSorteio(novaSemente(), 'corpo'), { id } = this.escolhas, angulo = () => s.inteiro(0, 359);
+    const orbita: Orbita = { periastro: angulo(), posicao: angulo(), plano: Number((4 * s.proximo() ** 2).toFixed(1)), no: angulo() };
+    const astros = (corpo: Corpo) => astrosDe(this.sistema, { id, corpo, orbita });
+    const livre = (c: Corpo) => !problemasDe(this.sistema, astros(c), true).some((p) => (p.ids as string[]).includes(id));
+    let corpo = sortearCorpo(s, this.dadosDoInicio, this.soEarthlike);
+    for (let i = 0; i < TENTATIVAS_DO_DADO && !livre(corpo); i++) corpo = sortearCorpo(s, this.dadosDoInicio, this.soEarthlike);
+    if (!livre(corpo)) {
+      const distancia = distanciaCorrigida(this.sistema, astros(corpo), id, limitesDoCorpo(corpo, this.dadosDoInicio, this.soEarthlike).distancia);
+      if (distancia !== null) corpo = { ...corpo, distancia };
+    }
+    return this.mudarCorpo(textos.acoes.sortearCorpo, corpo, this.soEarthlike, { orbita });
   }
 
   async sortearPlacas(): Promise<void> {
@@ -402,7 +660,8 @@ export class Sessao {
         aoTerPrevia: (previa) => {
           this.clima = null;
           this.relevo = previa;
-          this.#origem = { escolhas, foto: {} };
+          this.#origem = { escolhas };
+          this.#refazer.add(escolhas.id);
           this.tempos = { ...this.tempos, previa: passou() };
         },
         aoTerRelevo: (pronto) => {
@@ -414,7 +673,7 @@ export class Sessao {
       this.tempos = { ...this.tempos, completo: passou() };
       const foto: Foto = { altura: relevo.alturaMedia, crosta: desenho.continentes, ...clima.foto };
       if (desenho.placas) { foto.placa = desenho.placas; foto.idadeDaCrosta = campos.idade as Uint8Array<ArrayBuffer>; }
-      this.#origem = { escolhas, foto };
+      this.#gerados.set(escolhas.id, { escolhas, foto, versao: VERSAO_DOS_CALCULOS });
       this.#agendarSalvamento();
     } catch (e) {
       if (!foiCancelado(e)) this.erro = textos.relevo.erro;
@@ -429,6 +688,7 @@ export class Sessao {
     clearTimeout(this.#espera);
     this.#busca?.abort();
     this.#avancando?.abort();
+    this.#simulando?.abort();
     this.#equipe.encerrar();
     this.#ajudante.encerrar();
   }
@@ -437,18 +697,23 @@ export class Sessao {
     // Um cálculo do desenho antigo não serve mais.
     const antes = this.escolhas;
     this.#busca?.abort();
-    this.#avancando?.abort();
+    this.#simulando?.abort();
     this.visto = null;
     this.#mostrarAtual();
-    if (this.progresso !== null && !mesmoRelevo(antes, this.escolhas)) this.cancelar();
+    // O planeta aberto pode ter sumido do sistema.
+    if (this.aberto && !acharPlaneta(this.sistema, this.aberto)) this.#soltarPlaneta();
+    else if (antes !== this.escolhas) {
+      this.#avancando?.abort();
+      if (this.progresso !== null && !mesmoRelevo(antes, this.escolhas)) this.cancelar();
+      this.formulasMudaram = false;
+    }
     this.erro = '';
-    this.formulasMudaram = false;
     this.#agendarSalvamento();
   }
 
   #mostrarAtual(): void {
-    this.rascunhoDaEstrela = this.rascunhoDoCorpo = null;
-    this.escolhas = this.#linha.atual;
+    this.rascunhoDaEstrela = this.rascunhoDoCorpo = this.rascunhoDaOrbita = null;
+    this.sistema = this.#linha.atual;
     this.paraDesfazer = this.#linha.paraDesfazer;
     this.paraRefazer = this.#linha.paraRefazer;
   }
@@ -464,9 +729,10 @@ export class Sessao {
 
   async #gravar(): Promise<void> {
     try {
-      const { sistema, planeta } = textos.nomes;
-      const foto = this.relevoAtual && this.#origem?.foto.altura ? this.#origem.foto : null;
-      const { save, blocos } = this.#conversor.paraSave(this.escolhas, foto, { sistema, planeta });
+      const { save, blocos } = this.#conversor.paraSave(this.sistema, (e) => {
+        const g = this.#gerados.get(e.id);
+        return g && mesmoRelevo(g.escolhas, e) ? g : null;
+      }, textos.nomes.sistema);
       await this.#armazenamento.gravar(save, blocos);
       this.salvamento = 'salvo';
     } catch {

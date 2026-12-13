@@ -421,10 +421,11 @@ export const fragmentoDaFita = /* glsl */ `
 `;
 
 export const verticeDoHalo = /* glsl */ `
-  varying vec3 vMundo;
+  varying vec3 vMundo, vCentro;
   void main() {
     vec4 mundo = modelMatrix * vec4(position, 1.0);
     vMundo = mundo.xyz;
+    vCentro = modelMatrix[3].xyz;
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
 `;
@@ -447,11 +448,12 @@ export const fragmentoDoHalo = /* glsl */ `
 `;
 
 export const verticeDaEstrela = /* glsl */ `
-  varying vec3 vLocal, vMundo;
+  varying vec3 vLocal, vMundo, vNormal;
   void main() {
     vLocal = normalize(position);
     vec4 mundo = modelMatrix * vec4(position, 1.0);
     vMundo = mundo.xyz;
+    vNormal = normalize(mat3(modelMatrix) * position);
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
 `;
@@ -459,10 +461,10 @@ export const verticeDaEstrela = /* glsl */ `
 /** Disco mais claro no centro e mais escuro e avermelhado na borda, com a textura de bolhas de gás. */
 export const fragmentoDaEstrela = /* glsl */ `
   uniform vec3 cor;
-  varying vec3 vLocal, vMundo;
+  varying vec3 vLocal, vMundo, vNormal;
   ${ruido}
   void main() {
-    float frente = max(dot(normalize(vMundo), normalize(cameraPosition - vMundo)), 0.0);
+    float frente = max(dot(normalize(vNormal), normalize(cameraPosition - vMundo)), 0.0);
     float bolhas = 0.6 * ruido(vLocal * 34.0) + 0.4 * ruido(vLocal * 15.0), manchas = nuvemDeRuido(vLocal * 5.0);
     vec3 c = pow(cor, vec3(1.6)) * (0.34 + 0.64 * pow(frente, 0.55)) * (0.66 + 0.45 * bolhas + 0.25 * manchas);
     c *= mix(vec3(1.0, 0.80, 0.62), vec3(1.0), smoothstep(0.0, 0.7, frente));
@@ -474,13 +476,74 @@ export const fragmentoDaEstrela = /* glsl */ `
 export const fragmentoDaCoroa = /* glsl */ `
   uniform vec3 cor;
   uniform float raio, alcance;    // da estrela e da coroa
-  varying vec3 vMundo;
+  varying vec3 vMundo, vCentro;
   void main() {
     vec3 olhar = normalize(vMundo - cameraPosition);
-    float perto = length(cameraPosition - dot(cameraPosition, olhar) * olhar);
+    vec3 de = cameraPosition - vCentro;
+    float perto = length(de - dot(de, olhar) * olhar);
     float longe = clamp((perto - raio) / (alcance - raio), 0.0, 1.0);
     float forca = 0.75 * pow(1.0 - longe, 5.0) + 0.10 * pow(1.0 - longe, 2.0);
     gl_FragColor = vec4(cor * forca, forca);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Planeta na tela do sistema, pequeno: só mar, terra, gelo e a luz da estrela. */
+export const verticeDoAstro = /* glsl */ `
+  varying vec3 vLocal, vMundo, vNormal;
+  void main() {
+    vLocal = normalize(position);
+    vec4 mundo = modelMatrix * vec4(position, 1.0);
+    vMundo = mundo.xyz;
+    vNormal = normalize(mat3(modelMatrix) * position);
+    gl_Position = projectionMatrix * viewMatrix * mundo;
+  }
+`;
+
+export const fragmentoDoAstro = /* glsl */ `
+  uniform vec3 cor, estrela;
+  uniform float media;
+  uniform int estado;             // 0 mar, 1 gelo, 2 sem água
+  uniform sampler2D mapa;
+  uniform bool comMapa;
+  varying vec3 vLocal, vMundo, vNormal;
+  ${ruido}
+  void main() {
+    vec3 d = normalize(vLocal), n = normalize(vNormal);
+    vec2 uv = vec2(atan(-d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);
+    float terra = comMapa ? smoothstep(0.4, 0.6, textureLod(mapa, uv, 0.0).r) : 0.0;
+    // Do equador aos polos, a Terra perde cerca de 45 graus.
+    float graus = media + 14.0 - 45.0 * d.y * d.y, variado = nuvemDeRuido(d * 6.0);
+    vec3 mar = vec3(0.025, 0.09, 0.2), chao = mix(vec3(0.1, 0.15, 0.05), vec3(0.3, 0.22, 0.11), smoothstep(14.0, 30.0, graus + 14.0 * (variado - 0.5)));
+    if (estado == 2) { mar = mix(vec3(0.24, 0.14, 0.08), vec3(0.34, 0.22, 0.13), variado); chao = vec3(0.42, 0.28, 0.17); }
+    vec3 c = mix(mar, chao, terra);
+    float gelo = estado == 2 ? 0.0 : estado == 1 ? 0.92 : smoothstep(-2.0, -10.0, graus + 8.0 * (variado - 0.5));
+    c = mix(c, vec3(0.72, 0.8, 0.86), gelo);
+    float luz = max(dot(n, normalize(estrela - vMundo)), 0.0);
+    float borda = pow(1.0 - max(dot(n, normalize(cameraPosition - vMundo)), 0.0), 3.0);
+    c = c * (0.05 + 2.1 * luz * mix(vec3(1.0), cor, 0.5)) + (estado == 2 ? vec3(0.2, 0.12, 0.06) : vec3(0.08, 0.2, 0.42)) * borda * luz;
+    gl_FragColor = vec4(c, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+export const verticeDaOrbita = /* glsl */ `
+  attribute float parte;
+  varying float vParte;
+  void main() {
+    vParte = parte;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+/** Mais clara no trecho por onde o planeta acabou de passar. */
+export const fragmentoDaOrbita = /* glsl */ `
+  uniform float atual, destaque;
+  varying float vParte;
+  void main() {
+    float rastro = 1.0 - fract(atual - vParte);
+    vec3 c = mix(vec3(0.36, 0.5, 0.68), vec3(0.3, 0.76, 0.9), destaque);
+    gl_FragColor = vec4(c, mix(0.32, 0.6, destaque) + 0.55 * rastro * rastro * rastro * rastro);
     #include <colorspace_fragment>
   }
 `;

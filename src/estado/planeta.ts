@@ -1,11 +1,8 @@
 /**
- * O que o usuário escolheu para o planeta, e a passagem disso para o save.
+ * O que o usuário escolheu para um planeta.
  * Cada mudança cria outro objeto; os mapas nunca são alterados no lugar.
  */
-import {
-  VERSAO_DOS_CALCULOS, adicionarBloco, criarSave,
-  type Bloco, type Blocos, type CamadaDaFoto, type FotoDoPlaneta, type RefBloco, type ResumoDoMomento, type Save,
-} from '../armazenamento/formato';
+import type { Bloco, CamadaDaFoto, Planeta, ResumoDoMomento } from '../armazenamento/formato';
 import type { Desenho } from '../nucleo/campos';
 import type { Continentes } from '../nucleo/continentes';
 import { GRADE_MEDIA } from '../nucleo/grade';
@@ -13,6 +10,7 @@ import { estrelaEm } from '../nucleo/envelhecer';
 import { calcularEstrela, SOL, type Estrela } from '../nucleo/estrela';
 import { calcularMundo, condicoesDe, mudarGas, TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
 import { PLANETA, type CondicoesDoPlaneta } from '../nucleo/constantes';
+import { ORBITA_PLANA, type Orbita } from '../nucleo/orbitas';
 import type { Giro, Placas } from '../nucleo/placas';
 
 /** O que o usuário desenha, em um momento. */
@@ -35,10 +33,13 @@ export interface Instante {
 
 /** `placas`, `giros` e `continentes` são os do momento que está na tela. Estrela, planeta e água são os do começo. */
 export interface Escolhas extends Mapas {
+  readonly id: string;
+  readonly nome: string;
+  /** A mesma em todos os planetas do sistema. */
   readonly estrela: Estrela;
   readonly corpo: Corpo;
-  /** O usuário já confirmou a estrela e o planeta. */
-  readonly estrelaCriada: boolean;
+  readonly orbita: Orbita;
+  /** O usuário já confirmou o planeta. */
   readonly corpoCriado: boolean;
   readonly semente: string;
   readonly crostaUnica: boolean;
@@ -54,26 +55,31 @@ export interface Escolhas extends Mapas {
   readonly fotos: readonly Instante[];
   /** Até onde a história ia antes de o usuário mudar o passado. */
   readonly refazerAte: number | null;
+  /** Planeta salvo que ainda não foi aberto: os mapas e as fotos acima estão vazios, e o que vale é isto. */
+  readonly fechado?: Planeta;
 }
 
 export type Foto = Partial<Record<CamadaDaFoto, Bloco>>;
 
 export const novaSemente = (): string => crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36);
 
-export const escolhasIniciais = (): Escolhas => ({
-  estrela: SOL, corpo: TERRA_DE_HOJE, estrelaCriada: false, corpoCriado: false,
+export const escolhasIniciais = (estrela: Estrela = SOL, nome = ''): Escolhas => ({
+  id: crypto.randomUUID(), nome, estrela, corpo: corpoPara(estrela, TERRA_DE_HOJE), orbita: ORBITA_PLANA, corpoCriado: false,
   semente: novaSemente(), crostaUnica: false, quantidadeDePlacas: 12, placas: null, giros: [],
   continentes: null, agua: 1, ilhas: true, momento: 0, inicio: null, fotos: [], refazerAte: null,
 });
 
 const ZONA_DO_SOL = calcularEstrela(SOL).zona.interna;
 
-/** Enquanto o planeta não é criado, ele acompanha a estrela, no mesmo lugar da zona habitável em que a Terra está. */
-export function trocarEstrela(e: Escolhas, estrela: Estrela): Partial<Escolhas> {
-  if (e.corpoCriado) return { estrela };
+/** No mesmo lugar da zona habitável em que a Terra está. */
+function corpoPara(estrela: Estrela, corpo: Corpo): Corpo {
   const distancia = Math.min(PLANETA.distanciaMaxima, Number((calcularEstrela(estrela).zona.interna / ZONA_DO_SOL).toPrecision(3)));
-  return { estrela, corpo: { ...e.corpo, distancia } };
+  return { ...corpo, distancia };
 }
+
+/** Enquanto o planeta não é criado, ele acompanha a estrela. */
+export const trocarEstrela = (e: Escolhas, estrela: Estrela): Partial<Escolhas> =>
+  e.corpoCriado ? { estrela } : { estrela, corpo: corpoPara(estrela, e.corpo) };
 
 export const instanteDe = (e: Escolhas): Instante | null => e.fotos.find((f) => f.momentoMa === e.momento) ?? null;
 export const ultimoMomento = (e: Escolhas): number => e.fotos.at(-1)?.momentoMa ?? 0;
@@ -97,6 +103,7 @@ const DO_COMECO = ['estrela', 'corpo', 'semente', 'crostaUnica'] as const, DO_MO
  * `perde` diz se são só as fotos seguintes ou a história toda.
  */
 export function mudarEscolhas(e: Escolhas, mudancas: Partial<Escolhas>): { novas: Escolhas; perde: 'nada' | 'depois' | 'tudo' } {
+  if (e.fechado) throw new Error('O planeta precisa ser aberto antes de mudar');
   const ultimo = ultimoMomento(e);
   const mudou = (nomes: readonly (keyof Escolhas)[]) => nomes.some((nome) =>
     nome in mudancas && mudancas[nome] !== e[nome] && (nome in SO_TEXTO ? JSON.stringify(mudancas[nome]) !== JSON.stringify(e[nome]) : true));
@@ -135,82 +142,4 @@ export function mesmoRelevo(a: Escolhas, b: Escolhas): boolean {
   return a.momento === b.momento && instanteDe(a)?.estado === instanteDe(b)?.estado && envelhecidos(a).restante === envelhecidos(b).restante
     && a.semente === b.semente && a.crostaUnica === b.crostaUnica && a.continentes === b.continentes
     && a.ilhas === b.ilhas && (a.crostaUnica || (a.placas === b.placas && a.giros === b.giros)) && mesmasCondicoes(a, b);
-}
-
-/** Guarda a galáxia aberta. Por enquanto, ela tem um sistema com um planeta. */
-export class Conversor {
-  #save: Save;
-  #refs = new WeakMap<Bloco, RefBloco>();
-
-  constructor(nome: string, save?: Save) { this.#save = save ?? criarSave(nome); }
-
-  paraSave(e: Escolhas, foto: Foto | null, nomes: { sistema: string; planeta: string }): { save: Save; blocos: Blocos } {
-    const blocos: Blocos = new Map();
-    const guardar = (bloco: Bloco): RefBloco => {
-      let ref = this.#refs.get(bloco);
-      if (ref) blocos.set(ref.id, bloco);
-      else this.#refs.set(bloco, (ref = adicionarBloco(blocos, bloco)));
-      return ref;
-    };
-    // Os mapas prontos são os do momento da tela; os dos outros são refeitos quando o usuário vai até eles.
-    const prontas = Object.fromEntries(Object.entries(foto ?? {}).map(([nome, bloco]) => [nome, guardar(bloco)]));
-    const historico: FotoDoPlaneta[] = foto && !e.momento ? [{ momentoMa: 0, n: GRADE_MEDIA, camadas: prontas }] : [];
-    for (const f of e.fotos) historico.push({
-      momentoMa: f.momentoMa, n: GRADE_MEDIA, giros: [...f.giros], resumo: f.resumo,
-      camadas: { ...(f.momentoMa === e.momento ? prontas : {}), ...(f.estado && { estado: guardar(f.estado) }) },
-      ...(f.edicao && { edicao: {
-        placas: f.edicao.placas && guardar(f.edicao.placas), giros: [...f.edicao.giros], continentes: guardar(f.edicao.continentes),
-      } }),
-    });
-    const inicio = mapasDoInicio(e);
-    const sistema = this.#save.sistemas[0] ?? { id: crypto.randomUUID(), nome: nomes.sistema, planetas: [] };
-    const planeta = sistema.planetas[0] ?? { id: crypto.randomUUID(), nome: nomes.planeta };
-    this.#save = {
-      ...this.#save, alteradoEm: new Date().toISOString(),
-      sistemas: [{
-        ...sistema, estrela: { ...e.estrela, criada: e.estrelaCriada }, planetas: [{
-          ...planeta, corpo: { ...e.corpo, criado: e.corpoCriado }, semente: e.semente, versaoDosCalculos: VERSAO_DOS_CALCULOS,
-          momentoMa: e.momento, gerado: foto !== null, refazerAte: e.refazerAte, historico,
-          desenho: {
-            n: GRADE_MEDIA, crostaUnica: e.crostaUnica, quantidadeDePlacas: e.quantidadeDePlacas,
-            placas: inicio.placas && guardar(inicio.placas), giros: [...inicio.giros],
-            continentes: inicio.continentes && guardar(inicio.continentes), agua: e.agua, ilhas: e.ilhas,
-          },
-        }],
-      }],
-    };
-    return { save: this.#save, blocos };
-  }
-
-  /**
-   * Lê o planeta do save aberto. `relevo` diz se ele já tinha sido gerado. As escolhas vêm no momento 0;
-   * `momento` é o que estava na tela, e os mapas dele ainda precisam ser abertos.
-   */
-  deSave(blocos: Blocos): { escolhas: Escolhas; momento: number; relevo: boolean; formulasAntigas: boolean } | null {
-    const sistema = this.#save.sistemas[0], planeta = sistema?.planetas[0], d = planeta?.desenho;
-    if (!planeta || !d) return null;
-    const { criada: estrelaCriada, ...estrela } = sistema!.estrela, { criado: corpoCriado, ...corpo } = planeta.corpo;
-    const ler = (ref: RefBloco | null) => {
-      const bloco = ref && blocos.get(ref.id);
-      if (ref && bloco) this.#refs.set(bloco, ref);
-      return (bloco ?? null) as Uint8Array<ArrayBuffer> | null;
-    };
-    const fotos = planeta.historico.flatMap((f): Instante[] => {
-      if (!f.momentoMa || !f.resumo) return [];
-      const continentes = f.edicao && ler(f.edicao.continentes);
-      return [{
-        momentoMa: f.momentoMa, estado: ler(f.camadas.estado ?? null), giros: f.giros ?? [], resumo: f.resumo,
-        ...(f.edicao && continentes && { edicao: { placas: ler(f.edicao.placas), giros: f.edicao.giros, continentes } }),
-      }];
-    });
-    return {
-      relevo: planeta.gerado, momento: fotos.some((f) => f.momentoMa === planeta.momentoMa) ? planeta.momentoMa : 0,
-      formulasAntigas: planeta.versaoDosCalculos < VERSAO_DOS_CALCULOS,
-      escolhas: {
-        estrela, estrelaCriada, corpo, corpoCriado, semente: planeta.semente, crostaUnica: d.crostaUnica, quantidadeDePlacas: d.quantidadeDePlacas,
-        placas: ler(d.placas), giros: d.giros, continentes: ler(d.continentes), agua: d.agua, ilhas: d.ilhas,
-        momento: 0, inicio: null, fotos, refazerAte: planeta.refazerAte,
-      },
-    };
-  }
 }

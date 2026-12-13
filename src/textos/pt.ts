@@ -12,28 +12,35 @@ const tempo = (bilhoes: number): string =>
 /** A partir de milhões de anos. */
 const milhoes = (v: number): string =>
   v < 1000 ? `${numero(v)} milhões de anos` : `${numero(v / 1000, 2)} ${v < 2000 ? 'bilhão' : 'bilhões'} de anos`;
+/** De horas a bilhões de anos. */
+const periodo = (anos: number): string => {
+  const dias = anos * 365.25, um = (v: number, singular: string, plural: string) => { const n = curto(v); return `${n} ${n === '1' ? singular : plural}`; };
+  if (!anos) return '0 dias';
+  if (dias < 1) return um(dias * 24, 'hora', 'horas');
+  if (anos < 1) return um(dias, 'dia', 'dias');
+  if (anos < 1e4) return um(anos, 'ano', 'anos');
+  return anos < 1e6 ? `${curto(anos / 1000)} mil anos` : um(anos / 1e6, 'milhão de anos', 'milhões de anos');
+};
 /** Horas, dias ou anos da Terra. */
 const duracao = (horas: number): string =>
   horas < 72 ? `${numero(horas, 1)} h` : horas < 700 * 24 ? `${numero(horas / 24, horas < 2400 ? 1 : 0)} dias` : `${numero(horas / 8766, 1)} anos`;
 
 export const pt = {
   titulo: 'Realistic Map Creator',
-  nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta' },
+  nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta', numerado: (n: number) => `Planeta ${n}` },
   planeta: {
     nome: 'Planeta',
-    etapas: { estrela: 'Estrela', planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo' },
+    etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
     refazerAcao: (acao?: string) => (acao ? `Refazer: ${acao}` : 'Nada para refazer'),
-    novo: 'Novo planeta',
-    novoPergunta: 'Começar um planeta novo?',
-    novoAviso: 'A estrela continua a mesma. O planeta atual sai do salvamento automático. Dá para voltar com Desfazer enquanto esta página estiver aberta.',
-    novoConfirmar: 'Começar novo', voltar: 'Voltar',
+    verSistema: 'Ver sistema', crieAntes: 'Crie o planeta para liberar as outras etapas.', lendo: 'Abrindo o planeta',
     sortear: 'Sortear', girarGlobo: 'Girar globo', pausarGlobo: 'Pausar giro',
     verMapa: 'Ver mapa plano', verGlobo: 'Ver globo',
     salvo: 'Salvo', salvando: 'Salvando', naoSalvo: 'Não foi possível salvar neste navegador.',
-    naoAbriu: 'Não foi possível abrir o planeta salvo. Ele continua guardado até você criar outro.',
+    naoAbriu: 'Não foi possível abrir a galáxia salva. Ela continua guardada neste navegador.',
+    naoLeu: 'Não foi possível ler este planeta no navegador.',
     comoGirar: 'Arraste fora do planeta, ou com o botão direito, para girar. A roda do mouse aproxima.',
     comoVer: 'Arraste para girar o globo ou mover o mapa. A roda do mouse aproxima.',
   },
@@ -45,6 +52,8 @@ export const pt = {
     sortearMovimentos: 'sortear movimentos', terra: 'desenhar terra', mar: 'apagar terra',
     sortearContinentes: 'sortear continentes', limparContinentes: 'apagar continentes',
     quantidade: 'quantidade de placas', agua: 'água do planeta', ilhas: 'ilhas vulcânicas', semente: 'semente', novo: 'novo planeta', avancar: 'avançar no tempo',
+    orbita: 'lugar na órbita', corrigir: 'corrigir a órbita', renomear: 'mudar o nome', excluir: (nome: string) => `excluir ${nome}`,
+    desfechos: { colisao: 'colisão', queda: 'queda na estrela', fuga: 'fuga' },
   },
   tempo: {
     momento: 'Momento', idade: (v: number) => (v ? `${milhoes(v)} depois` : 'Começo'), curto: (v: number) => `${numero(v)} Ma`, duracao: milhoes,
@@ -56,6 +65,9 @@ export const pt = {
     ajudaCrostaUnica: 'Sem placas móveis, os continentes ficam no lugar. A estrela, o ar e a água envelhecem.',
     faltaDesenho: 'Desenhe ou sorteie as placas e os continentes antes de avançar no tempo.',
     semPlaneta: 'Gere o planeta uma vez, na etapa Relevo, para ele ser refeito a cada momento. Antes disso, só o desenho aparece.',
+    atrasado: (planeta: number, sistema: number) =>
+      `O sistema está em ${milhoes(sistema)}, e este planeta só foi calculado ${planeta ? `até ${milhoes(planeta)}` : 'no começo'}.`,
+    trazer: (v: number) => `Calcular até ${milhoes(v)}`,
     mudou: 'Você mudou o passado, e o que vinha depois foi apagado.', refazer: (v: number) => `Recalcular até ${milhoes(v)}`,
     estrelaAcabou: 'A estrela já passou do fim da vida. O programa ainda não mostra o que acontece depois.',
     longe: 'Tão longe do desenho, este é só um dos futuros possíveis, não uma previsão.',
@@ -77,7 +89,17 @@ export const pt = {
   },
   estrela: {
     soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado a estrelas que permitem água líquida e vida.',
-    sortear: 'Sortear estrela', sol: 'Usar o Sol', criar: 'Criar estrela', seguir: 'Ir para o planeta',
+    sortear: 'Sortear estrela', sol: 'Usar o Sol', criar: 'Criar estrela', seguir: 'Ir para o sistema',
+    bloqueada: 'A estrela está bloqueada porque já há planetas no sistema, e mudá-la afeta todos eles.',
+    desbloquear: 'Desbloquear a edição', bloquear: 'Bloquear de novo', liberada: 'Edição liberada. Cada mudança vale para todos os planetas.',
+    cancelar: 'Cancelar', continuar: 'Continuar',
+    primeiro: 'Mudar a estrela?',
+    primeiroTexto: (nomes: string) => `Luz, temperatura, clima e duração do ano mudam em: ${nomes}. Um planeta earthlike pode deixar de ser.`,
+    segundo: 'Tem certeza?',
+    segundoTexto: (comHistoria: string) => comHistoria
+      ? `A história no tempo será apagada na primeira mudança em: ${comHistoria}. O sistema volta ao começo. Os desenhos de placas e continentes ficam.`
+      : 'Relevo e clima terão de ser gerados de novo. Os desenhos de placas e continentes ficam.',
+    confirmar: 'Desbloquear',
     massa: 'Massa', massas: (v: number) => `${curto(v)} × o Sol`,
     idade: 'Idade', tempo, metais: 'Elementos pesados', vezesOSol: (v: number) => `${curto(10 ** v)} × o Sol`,
     metaisAjuda: 'Tudo que não é hidrogênio nem hélio. É a matéria-prima dos planetas rochosos.',
@@ -106,6 +128,8 @@ export const pt = {
     tamanho: 'Tamanho', massa: 'Massa', massas: (v: number) => `${curto(v)} × a Terra`, ferro: 'Núcleo de ferro', parte: (v: number) => `${numero(v * 100)}% da massa`,
     orbita: 'Órbita e giro', distancia: 'Distância da estrela', ua: (v: number) => `${curto(v)} UA`,
     excentricidade: 'Órbita alongada', alongada: (v: number) => (v < 0.005 ? 'redonda' : numero(v, 2)),
+    lugar: 'Lugar na órbita', lugarAjuda: 'Não muda o clima, só onde o planeta está e para onde a órbita aponta.',
+    posicao: 'Posição inicial', periastro: 'Direção do ponto mais próximo', plano: 'Inclinação da órbita', no: 'Lado em que a órbita sobe', angulo: (v: number) => `${numero(v, 1)}°`,
     inclinacao: 'Inclinação do eixo', grausDoEixo: (v: number) => `${numero(v, 1)}°`, dia: 'Duração do dia', duracao,
     giro: 'Giro', giros: { auto: 'Automático', livre: 'Gira', travado: 'Face fixa' },
     giroAjuda: {
@@ -152,6 +176,49 @@ export const pt = {
       radiacao: 'Sem campo magnético e com pouco ar, a radiação chega ao chão.', erupcoes: 'As erupções da estrela dão doses altas de radiação.',
       ozonio: 'Sem oxigênio não há ozônio, e o ultravioleta chega ao chão.',
     },
+  },
+  sistema: {
+    nome: 'Sistema', vazio: 'Só a estrela, por enquanto.', criar: 'Criar planeta', continuar: 'Continuar o planeta em criação',
+    estrela: 'Estrela', verEstrela: 'Ver estrela', planetas: 'Planetas',
+    abrir: 'Abrir planeta', excluir: 'Excluir', nomeDoPlaneta: 'Nome',
+    distancia: 'Distância', ano: 'Ano', temperatura: 'Temperatura estimada', vida: 'Vida',
+    excluirPergunta: (nome: string) => `Excluir ${nome}?`,
+    excluirAviso: 'O planeta sai do sistema com tudo o que foi desenhado e calculado. Desfazer o traz de volta enquanto esta página estiver aberta.',
+    orbitas: 'Órbitas', pausar: 'Pausar', andar: 'Continuar', velocidade: 'Velocidade',
+    porSegundo: (dias: number) => `${periodo(dias / 365.25)} por segundo`,
+    passou: 'Tempo passado', periodo,
+    rapido: 'Rápido demais para ver: as voltas aparecem mais lentas do que são.',
+    parada: 'As órbitas ficam paradas enquanto um planeta é calculado.',
+    escala: 'Escala', escalas: { ajustada: 'Ajustada', real: 'Real' },
+    escalaAjuda: {
+      ajustada: 'Tamanhos e distâncias mudados para caber na tela.',
+      real: 'Tamanhos e distâncias reais. Os planetas quase somem: escolha um e aproxime com a roda do mouse.',
+    },
+    zona: 'Mostrar a zona habitável',
+    tempo: 'Tempo do sistema', tempoAjuda: 'Vale para a estrela e todos os planetas. O relevo de cada um é calculado quando você o abre.',
+    problemas: {
+      estrela: (a: string) => `${a} passa tão perto da estrela que seria engolido ou despedaçado.`,
+      cruzam: (a: string, b: string) => `As órbitas de ${a} e ${b} se cruzam. Eles podem colidir.`,
+      perto: (a: string, b: string) => `${a} e ${b} estão perto demais. A gravidade de um desvia o outro, e isso costuma acabar em colisão.`,
+      apertado: (a: string, b: string) => `${a} e ${b} estão um pouco apertados. Com três ou mais planetas, isso pode dar problema em milhões de anos.`,
+    },
+    corrigir: 'Corrigir:', mover: (nome: string, distancia: number) => `mover ${nome} para ${distancia.toLocaleString('pt-BR', { maximumSignificantDigits: 4 })} UA`,
+    semLugar: 'Não há distância estável para este planeta.',
+    deixar: 'Deixar acontecer', simulando: 'Calculando a gravidade', cancelar: 'Cancelar',
+    assistindo: 'Assistindo ao que acontece', pular: 'Pular para o fim', depois: (anos: number) => `${periodo(anos)} depois`,
+    instavel: 'Órbita instável', instavelTexto: 'Se você criar o planeta assim, a gravidade decide o que acontece.',
+    criarAssim: 'Criar mesmo assim', voltar: 'Voltar',
+    noticias: {
+      colisao: (nomes: string[], anos: number) => `${nomes[0]} e ${nomes[1]} colidiram depois de ${periodo(anos)} e viraram um só planeta, ${nomes[0]}. A superfície derreteu: placas e continentes precisam ser desenhados de novo.`,
+      queda: (nomes: string[], anos: number) => `${nomes[0]} caiu na estrela depois de ${periodo(anos)}.`,
+      fuga: (nomes: string[], anos: number) => `${nomes[0]} foi lançado para fora do sistema depois de ${periodo(anos)}.`,
+      estavel: (_: string[], anos: number) => `Estável pelo período testado: nada colidiu nem fugiu em ${periodo(anos)}. Isso não garante que o sistema dure para sempre.`,
+    },
+    revezam: (nomes: string[]) => `${nomes[0]} e ${nomes[1]} dividem quase a mesma órbita e trocam de lugar sem se tocar, como Jano e Epimeteu, luas de Saturno.`,
+    mudaram: (nomes: string) => `A órbita também mudou em: ${nomes}. A história no tempo recomeça neles.`,
+    fechar: 'Fechar',
+    erro: 'Não foi possível calcular a gravidade.',
+    ajuda: 'Arraste para girar, use a roda para aproximar e clique em um planeta para escolhê-lo.',
   },
   placas: {
     crosta: 'Tipo de crosta', moveis: 'Placas móveis', unica: 'Crosta única',

@@ -4,7 +4,9 @@ import { ErroDeSave, blocosCitados, migrar, type Bloco, type Blocos, type Save }
 
 /** O programa de PC poderá trocar esta parte por arquivos. */
 export interface Armazenamento {
-  abrirUltimo(): Promise<{ save: Save; blocos: Blocos } | null>;
+  abrirUltimo(): Promise<Save | null>;
+  /** Os mapas são lidos por planeta, quando ele é aberto: com a história, cada um pode ocupar 10 MB. */
+  lerBlocos(save: string, ids: readonly string[]): Promise<Blocos>;
   gravar(save: Save, blocos: Blocos): Promise<void>;
 }
 
@@ -27,14 +29,17 @@ export class Banco implements Armazenamento {
     const banco = await this.#abrir();
     const saves = await banco.getAll('saves');
     const ultimo = saves.sort((a, b) => a.alteradoEm.localeCompare(b.alteradoEm)).at(-1);
-    if (!ultimo) return null;
-    const save = migrar(ultimo), blocos: Blocos = new Map();
-    for (const { id } of blocosCitados(save)) {
-      const bloco = await banco.get('blocos', [save.id, id]);
+    return ultimo ? migrar(ultimo) : null;
+  }
+
+  async lerBlocos(save: string, ids: readonly string[]) {
+    const banco = await this.#abrir(), blocos: Blocos = new Map();
+    for (const id of ids) {
+      const bloco = await banco.get('blocos', [save, id]);
       if (!bloco) throw new ErroDeSave('incompleto', id);
       blocos.set(id, bloco);
     }
-    return { save, blocos };
+    return blocos;
   }
 
   /** Grava só os blocos novos e apaga os que o save deixou de citar, tudo de uma vez. */
@@ -45,7 +50,13 @@ export class Banco implements Armazenamento {
     const antigos = new Set(chaves.map(([, id]) => id));
     const citados = new Set(blocosCitados(save).map((r) => r.id));
     const pedidos: Promise<unknown>[] = [transacao.objectStore('saves').put(save)];
-    for (const id of citados) if (!antigos.has(id)) pedidos.push(guardados.put(blocos.get(id)!, [save.id, id]));
+    for (const id of citados) {
+      if (antigos.has(id)) continue;
+      const bloco = blocos.get(id);
+      // Sem o mapa, o save ficaria quebrado: é melhor manter o anterior.
+      if (!bloco) { transacao.abort(); await Promise.allSettled([...pedidos, transacao.done]); throw new ErroDeSave('incompleto', id); }
+      pedidos.push(guardados.put(bloco, [save.id, id]));
+    }
     for (const id of antigos) if (!citados.has(id)) pedidos.push(guardados.delete([save.id, id]));
     await Promise.all([...pedidos, transacao.done]);
   }

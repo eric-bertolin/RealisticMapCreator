@@ -1,5 +1,6 @@
 import { SOL, type Estrela } from '../nucleo/estrela';
 import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
+import { ORBITA_PLANA, type Orbita } from '../nucleo/orbitas';
 import type { Giro } from '../nucleo/placas';
 import type { Evento } from '../nucleo/tectonica';
 
@@ -14,7 +15,7 @@ import type { Evento } from '../nucleo/tectonica';
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 4;
+export const VERSAO_DO_FORMATO = 5;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -39,6 +40,8 @@ export interface Sistema {
   nome: string;
   /** `criada`: o usuário confirmou a estrela. Antes disso, é só a prévia. */
   estrela: Estrela & { criada: boolean };
+  /** Momento do sistema inteiro, em milhões de anos desde o começo. Um planeta pode ainda não ter sido calculado até ele. */
+  momentoMa: number;
   planetas: Planeta[];
 }
 
@@ -49,7 +52,9 @@ export interface Planeta {
   versaoDosCalculos: number;
   /** Tamanho, órbita e ar. `criado`: o usuário confirmou essas escolhas. */
   corpo: Corpo & { criado: boolean };
-  /** Momento mostrado na tela, em milhões de anos desde o desenho dos continentes. */
+  /** Posição inicial e direção da órbita. */
+  orbita: Orbita;
+  /** Último momento em que este planeta foi visto, em milhões de anos desde o desenho dos continentes. */
   momentoMa: number;
   /** O relevo e o clima deste momento já tinham sido gerados: são refeitos ao abrir. */
   gerado: boolean;
@@ -133,12 +138,12 @@ export function adicionarBloco(blocos: Blocos, bloco: Bloco): RefBloco {
   return { id, tipo: tipoDoBloco(bloco), tamanho: bloco.length };
 }
 
-export function blocosCitados(save: Save): RefBloco[] {
-  return save.sistemas.flatMap((s) => s.planetas.flatMap((p) => [
-    p.desenho?.placas, p.desenho?.continentes,
-    ...p.historico.flatMap((f) => [...Object.values(f.camadas), f.edicao?.placas, f.edicao?.continentes]),
-  ])).filter((r) => r != null);
-}
+export const blocosDoPlaneta = (p: Planeta): RefBloco[] => [
+  p.desenho?.placas, p.desenho?.continentes,
+  ...p.historico.flatMap((f) => [...Object.values(f.camadas), f.edicao?.placas, f.edicao?.continentes]),
+].filter((r) => r != null);
+
+export const blocosCitados = (save: Save): RefBloco[] => save.sistemas.flatMap((s) => s.planetas.flatMap(blocosDoPlaneta));
 
 export function criarSave(nome: string, agora = new Date()): Save {
   const data = agora.toISOString();
@@ -187,6 +192,19 @@ export function migrar(lido: unknown): Save {
       p.refazerAte = null;
     }
     save.versaoDoFormato = 4;
+  }
+  // Até a versão 4, havia um só planeta, com o próprio momento, e dava para desenhar antes de confirmar a estrela e o planeta.
+  if (save.versaoDoFormato! < 5) {
+    for (const s of save.sistemas) {
+      for (const p of s.planetas) {
+        p.corpo.criado ||= p.gerado || p.historico.length > 0 || !!p.desenho?.placas || !!p.desenho?.continentes;
+        p.orbita = ORBITA_PLANA;
+      }
+      s.planetas = s.planetas.filter((p) => p.corpo.criado);
+      s.estrela.criada ||= s.planetas.length > 0;
+      s.momentoMa = s.planetas[0]?.momentoMa ?? 0;
+    }
+    save.versaoDoFormato = 5;
   }
   return save as Save;
 }

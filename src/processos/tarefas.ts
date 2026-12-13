@@ -8,6 +8,7 @@ import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { calcularCampos, type Desenho } from '../nucleo/campos';
 import { desempacotar, empacotar } from '../nucleo/empacotar';
 import { envelhecer } from '../nucleo/envelhecer';
+import { simularGravidade, type PedidoDeGravidade } from '../nucleo/gravidade';
 import { parteDeMar, sortearContinentes, type Continentes } from '../nucleo/continentes';
 import { TECTONICA } from '../nucleo/constantes';
 import { GRADE_MEDIA, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
@@ -152,6 +153,7 @@ export const tarefas = {
     return { placas, continentes };
   },
   envelhecer: (o: Parameters<typeof envelhecer>[0]) => envelhecer(o),
+  gravidade: (o: PedidoDeGravidade) => simularGravidade(o),
 
   face: (o: PedidoDeFace) => calcularFace(o),
 

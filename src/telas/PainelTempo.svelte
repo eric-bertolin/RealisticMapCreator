@@ -64,7 +64,12 @@
   <progress max="1" value={sessao.avanco} aria-label={t.calculando}></progress>
   <p class="ajuda">{t.cancelarAjuda}</p>
 {:else}
-  {#if e.refazerAte && e.refazerAte > e.momento}
+  {#if sessao.atrasado}
+    <div class="aviso" data-aviso="atrasado">
+      <p>{t.atrasado(sessao.ultimo, sessao.sistema.momento)}</p>
+      <button type="button" onclick={() => sessao.avancar(sessao.sistema.momento - e.momento)}>{t.trazer(sessao.sistema.momento)}</button>
+    </div>
+  {:else if e.refazerAte && e.refazerAte > e.momento}
     <div class="aviso" data-aviso="refazer">
       <p>{t.mudou}</p>
       <button type="button" onclick={() => sessao.avancar(e.refazerAte! - e.momento)}>{t.refazer(e.refazerAte)}</button>
