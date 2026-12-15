@@ -1,15 +1,16 @@
 <script module lang="ts">
   /** Como a tela estava na última visita. Não é salvo. */
-  const ultima = { anos: 0, pedida: null as number | null, parado: null as boolean | null, real: false, zona: true };
+  interface Visita { anos: number; pedida: number | null; parado: boolean | null; real: boolean; zona: boolean }
+  const visitas = new Map<string, Visita>();
 </script>
 
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import type { Escolhas } from '../estado/planeta';
+  import { onMount, untrack } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
   import type { Desfecho } from '../nucleo/gravidade';
   import { textos } from '../textos';
   import { VistaDoSistema, type Etiqueta } from '../visual/sistema';
+  import { astrosNaTela, Vestidor } from './astros';
   import Dado from './Dado.svelte';
   import Deslizador from './Deslizador.svelte';
   import Opcoes from './Opcoes.svelte';
@@ -25,6 +26,9 @@
   /** Dias por segundo: de alguns minutos a um milhão de anos. */
   const VELOCIDADES = [0.01, 365.25e6] as const, VOLTA_INICIAL_S = 14, SALTOS = [10, 50, 100, 500, 1000];
 
+  /** Cada sistema tem a sua. Esta tela é refeita ao trocar de sistema. */
+  const id = untrack(() => sessao.sistema.id), ultima: Visita = visitas.get(id) ?? { anos: 0, pedida: null, parado: null, real: false, zona: true };
+
   let tela: HTMLCanvasElement;
   let exclusao: HTMLDialogElement;
   let vista = $state.raw<VistaDoSistema>();
@@ -39,8 +43,7 @@
   /** Tempo mostrado no filme da simulação, ou nulo fora dele. */
   let filme = $state<number | null>(null);
   const rotulos = new Map<string, HTMLElement>();
-  /** Continentes já pedidos, para não ler o mesmo mapa de novo. */
-  const mapas = new Map<string, unknown>();
+  const vestidor = new Vestidor();
 
   const s = $derived(sessao.sistema);
   const planetas = $derived([...sessao.criados].sort((a, b) => a.corpo.distancia - b.corpo.distancia));
@@ -65,7 +68,7 @@
     if (simularJa) void acontecer();
     return () => {
       clearInterval(relogio);
-      Object.assign(ultima, { anos: nova.anos, pedida, parado, real, zona });
+      visitas.set(id, { anos: nova.anos, pedida, parado, real, zona });
       sessao.pararDeSimular(); vista = undefined; nova.destruir();
     };
   });
@@ -75,15 +78,9 @@
     if (!vista) return;
     vista.mostrar({
       estrela: sessao.dadosDaEstrela, massaDaEstrela: s.estrela.massa,
-      astros: sessao.criados.map((p) => {
-        const f = sessao.fichas.get(p.id), m = f?.mundo;
-        return {
-          id: p.id, ...p.corpo, ...p.orbita, raio: m?.raio ?? p.corpo.massa ** 0.27, densidade: m?.densidade ?? 1,
-          agua: f?.agua ?? 'liquida', media: f?.media ?? 15, giro: m?.giro ?? p.corpo.dia, eixo: p.corpo.inclinacao, travado: m?.travada ?? false,
-        };
-      }),
+      astros: astrosNaTela(sessao),
     });
-    for (const p of sessao.criados) void vestir(vista, p);
+    vestidor.vestir(sessao, vista);
   });
   $effect(() => { if (vista) vista.escolhido = escolhido; });
   $effect(() => { if (vista) vista.real = real; });
@@ -92,17 +89,6 @@
   $effect(() => { if (vista) vista.velocidade = velocidade; });
   $effect(() => { if (vista) vista.andando = !parado && !calculando && sessao.simulacao === null; });
   $effect(() => { if (escolhido && !planetas.some((p) => p.id === escolhido)) escolhido = null; });
-
-  async function vestir(v: VistaDoSistema, p: Escolhas) {
-    const chave = `${s.momento}`, antes = mapas.get(p.id) as { p: Escolhas; chave: string } | undefined;
-    if (antes?.p === p && antes.chave === chave) return;
-    const pedido = { p, chave };
-    mapas.set(p.id, pedido);
-    try {
-      const continentes = await sessao.continentesDe(p);
-      if (mapas.get(p.id) === pedido && vista === v) v.mostrarContinentes(p.id, continentes);
-    } catch { mapas.delete(p.id); }
-  }
 
   function posicionar(etiquetas: readonly Etiqueta[]) {
     for (const { id, x, y, visivel } of etiquetas) {
@@ -132,7 +118,7 @@
   }
 </script>
 
-<canvas bind:this={tela} aria-label={t.nome}></canvas>
+<canvas bind:this={tela} aria-label={s.nome}></canvas>
 <div class="rotulos">
   {#each planetas as p (p.id)}
     <button type="button" class="rotulo" class:escolhido={p.id === escolhido} use:rotulo={p.id} disabled={ocupado}
@@ -141,7 +127,7 @@
 </div>
 
 <aside class="painel">
-  <h1>{t.nome}</h1>
+  <h1>{s.nome}</h1>
 
   {#if ocupado}
     <div class="aviso" data-simulacao={filme === null ? 'calculando' : 'filme'}>

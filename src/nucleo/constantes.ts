@@ -386,3 +386,38 @@ export const CHUVA = {
   /** Limite de repetições até a chuva estabilizar. */
   passadas: 120,
 } as const;
+
+/**
+ * Detalhes na nota da etapa 2, seção 1. As distâncias valem para uma galáxia do tamanho da Via Láctea; nas
+ * outras, são esticadas junto com ela, porque a queda de metais é parecida quando a distância é medida em
+ * tamanhos da galáxia (Sánchez et al., 2014).
+ */
+export const GALAXIA = {
+  /** Raio visível da Via Láctea e distância do Sol ao centro (a mesma de Lineweaver et al., 2004), em kpc. */
+  raioDaViaLactea: 15, lugarDoSol: 8.5,
+  anosLuzPorKpc: 3261.6,
+  /** Metais por kpc no disco. Espiral: valores publicados de −0,01 a −0,09. Irregular: Pilyugin et al. (2015) acham de nenhuma queda a queda forte. Escolha. */
+  quedaDoDisco: { espiral: -0.06, irregular: -0.03 },
+  /** Metais a cada 10 vezes mais longe do centro, em elípticas e lenticulares (Kuntschner et al., 2010: −0,28 ± 0,12). */
+  quedaSemDisco: -0.28, centro: 0.05,
+  /** Escolha: metais no lugar equivalente ao do Sol, ao criar cada tipo. Galáxias pequenas e irregulares têm menos. */
+  metais: { espiral: 0, eliptica: 0.1, lenticular: 0, irregular: -0.5 },
+  /** Escolha: supernovas em relação à Via Láctea. Elípticas e lenticulares quase não formam estrelas. */
+  supernovas: { espiral: 1, eliptica: 0.15, lenticular: 0.3, irregular: 0.6 },
+  /** As supernovas seguem a densidade do disco, que cai a um terço a cada tantos kpc (Licquia e Newman, 2016: 2,64). */
+  escalaDoDisco: 2.64,
+  /** Perigo, em relação ao da Terra, com chance de 100%, 50% e 0% de a vida resistir (Lineweaver et al., 2004). */
+  perigoBaixo: 0.5, perigoMedio: 2, perigoAlto: 4,
+  /** Abaixo disto, quase não há super-Terras (Boley et al., 2024: o corte fica entre −0,75 e −0,5). */
+  semRochosos: -0.75,
+  /** Com muitos metais, gigantes que migram destroem planetas pequenos (Lineweaver et al., 2004). Os números são escolha. */
+  muitosMetais: 0.2, metaisDemais: 0.5, perdaPorMetais: 0.5,
+  /** Escolha: chance a partir da qual um lugar é favorável, e abaixo da qual é desfavorável. */
+  favoravel: 0.6, desfavoravel: 0.25,
+  /** Escolha: o programa aceita um sistema até um pouco além da borda, em raios da galáxia. */
+  alcance: 1.15,
+  /** Escolha: diferença entre os metais da estrela e os do lugar que gera aviso, e variação do dado. */
+  diferencaNotavel: 0.3, variacao: 0.15,
+  /** Escolha: limites dos controles. Raio em kpc. */
+  raio: [2, 60], faixaDeMetais: [-1.5, 0.4],
+} as const;

@@ -87,7 +87,9 @@ export class VistaDoSistema {
   #mudou = true;
   #ultimo = 0;
 
-  constructor(tela: HTMLCanvasElement) {
+  /** `miniatura`: imagem pequena, que anda mas não recebe cliques. */
+  constructor(tela: HTMLCanvasElement, miniatura = false) {
+
     this.#desenho = new THREE.WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
     this.#desenho.setPixelRatio(Math.min(devicePixelRatio, 2));
     const cor = { value: new THREE.Vector3(1, 1, 1) };
@@ -110,9 +112,10 @@ export class VistaDoSistema {
     this.#controles = new OrbitControls(this.#camera, tela);
     this.#controles.enableDamping = true;
     this.#controles.enablePan = false;
+    this.#controles.enabled = !miniatura;
     this.#controles.addEventListener('change', () => { this.#mudou = true; });
     this.#limitarCamera();
-    this.#ouvir(tela);
+    if (!miniatura) this.#ouvir(tela);
     this.#observador = new ResizeObserver(() => this.#ajustar());
     this.#observador.observe(tela);
     this.#ajustar();

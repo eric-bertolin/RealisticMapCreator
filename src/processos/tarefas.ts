@@ -1,4 +1,6 @@
 /** Lista dos cálculos que podem rodar fora da tela principal. */
+import { deArquivo, paraArquivo } from '../armazenamento/arquivo';
+import { ErroDeSave, type Blocos, type MotivoDoErro, type Save } from '../armazenamento/formato';
 import {
   DIAS_DO_MES, GRADE_DO_CLIMA, acharCo2, aguaDoPlaneta, aguaDosRios, calcularAr, calcularBase, chuvaDoMes, estimarClima, levar, reduzir, resumirClima,
   zonasDeFuracao,
@@ -114,6 +116,13 @@ export const tarefas = {
   *preparar(o: { grades: readonly number[] }): Tarefa<null> {
     for (const n of o.grades) { tabelas.vizinhas8(n); yield 0; }
     return null;
+  },
+
+  *fazerArquivo(o: { save: Save; blocos: Blocos }): Tarefa<Uint8Array> { return paraArquivo(o.save, o.blocos); },
+
+  /** Um arquivo que não pode ser aberto devolve o motivo, porque erros perdem os detalhes no caminho até a tela. */
+  *lerArquivo(o: { bytes: Uint8Array }): Tarefa<{ save: Save; blocos: Blocos } | { motivo: MotivoDoErro }> {
+    try { return deArquivo(o.bytes); } catch (e) { return { motivo: e instanceof ErroDeSave ? e.motivo : 'invalido' }; }
   },
 
   *placas(o: { semente: string; quantidade: number; n: number }): Tarefa<Placas> {

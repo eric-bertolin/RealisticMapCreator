@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Sessao } from '../estado/sessao.svelte';
-  import { ajustarEstrela, limitesDaEstrela, SOL, type Estrela } from '../nucleo/estrela';
+  import { ajustarEstrela, limitesDaEstrela, SOL, tipoDaEstrela, type Estrela } from '../nucleo/estrela';
+  import { metaisDaEstrela } from '../nucleo/galaxia';
   import { textos } from '../textos';
   import Dado from './Dado.svelte';
   import Deslizador from './Deslizador.svelte';
@@ -12,8 +13,7 @@
 
   const e = $derived(sessao.estrela), d = $derived(sessao.dadosDaEstrela), parecer = $derived(sessao.parecerDaEstrela);
   const limites = $derived(limitesDaEstrela(e.massa, sessao.soEarthlike));
-  const tipo = $derived(([[3700, 'M'], [5200, 'K'], [6000, 'G'], [7500, 'F'], [10_000, 'A'], [30_000, 'B']] as const)
-    .find(([ate]) => d.temperatura < ate)?.[1] ?? 'O');
+  const tipo = $derived(tipoDaEstrela(d.temperatura));
 
   const mover = (m: Partial<Estrela>) => { sessao.rascunhoDaEstrela = ajustarEstrela({ ...e, ...m }, sessao.soEarthlike); };
   const soltar = (m: Partial<Estrela>) => sessao.mudarEstrela(textos.acoes.estrela, { ...e, ...m });
@@ -57,6 +57,13 @@
 <Deslizador id="metais" nome={t.metais} texto={t.vezesOSol(e.metais)} valor={e.metais} faixa={limites.metais} parado={bloqueada}
   aoMover={(metais) => mover({ metais })} aoSoltar={(metais) => soltar({ metais })} />
 <p class="ajuda">{t.metaisAjuda}</p>
+{#if sessao.metaisEstranhos && sessao.galaxia}
+  {@const esperado = metaisDaEstrela(sessao.galaxia.galaxia, sessao.sistema.lugar)}
+  <div class="aviso" data-aviso="metais">
+    <p>{t.metaisEstranhos[sessao.metaisEstranhos](t.vezesOSol(esperado))}</p>
+    {#if !bloqueada}<button type="button" onclick={() => soltar({ metais: esperado })}>{t.usarEsperado}</button>{/if}
+  </div>
+{/if}
 
 <button type="button" class="principal larga" onclick={criar}>{sessao.sistema.estrelaCriada ? t.seguir : t.criar}</button>
 

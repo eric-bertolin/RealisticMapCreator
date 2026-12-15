@@ -31,12 +31,16 @@ Depois, abra http://localhost:5173 no Chrome ou no Edge.
 | `src/dados` | Tabelas de radiação usadas pelo clima |
 | `src/processos` | Roda os cálculos fora da tela principal |
 | `src/estado` | Dados abertos, desfazer e refazer |
-| `src/armazenamento` | Formato e arquivo do save |
+| `src/armazenamento` | Formato e arquivo do save. Em `exemplos`, um save da versão 5 para testar a conversão |
 | `src/visual` | 3D |
 | `src/telas` | Botões, sliders e avisos |
 | `src/textos` | Textos da interface, um arquivo por idioma |
 | `ferramentas` | Conversão das tabelas originais |
 | `testes` | Uso do programa no Chrome, e a Terra reduzida para conferir o clima |
+
+## Saves
+
+O programa salva sozinho no navegador, uma galáxia por save. O botão "Baixar galáxia" gera um arquivo `.galaxia` (um zip com os dados, sem modelos 3D), que pode ser aberto em outro navegador pela tela inicial. Limpar os dados do site apaga as galáxias salvas nele.
 
 ## Dados de terceiros
 

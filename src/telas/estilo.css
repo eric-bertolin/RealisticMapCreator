@@ -23,6 +23,9 @@ button { cursor: pointer; }
 button:hover { border-color: var(--destaque); }
 .principal { background: var(--destaque); border-color: var(--destaque); color: #04202a; font-weight: 600; }
 .principal:hover { background: #74d4f0; }
+.perigo { background: #b3392b; border-color: #b3392b; color: #fff; font-weight: 600; }
+.perigo:hover { background: #cc4636; border-color: #cc4636; }
+.claro { background: #e8ecf1; border-color: #e8ecf1; color: #10161f; font-weight: 600; }
 :focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
 input[type='range'] { width: 100%; margin: 6px 0; accent-color: var(--destaque); }
 button:disabled { opacity: 0.45; cursor: default; }

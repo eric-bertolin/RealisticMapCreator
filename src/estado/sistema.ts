@@ -2,11 +2,16 @@
 import { AGUA, ORBITA, PLANETA } from '../nucleo/constantes';
 import { estrelaEm } from '../nucleo/envelhecer';
 import { calcularEstrela, SOL, type Estrela } from '../nucleo/estrela';
+import { LUGAR_DO_SOL, type Lugar } from '../nucleo/galaxia';
 import type { Desfecho } from '../nucleo/gravidade';
 import { astroDe, avaliarOrbitas, distanciaEstavel, type Astro, type Orbita, type Problema, type Trajeto } from '../nucleo/orbitas';
 import { envelhecidos, escolhasIniciais, mudarEscolhas, novaSemente, trocarEstrela, ultimoMomento, type Escolhas } from './planeta';
 
 export interface Sistema {
+  readonly id: string;
+  readonly nome: string;
+  /** Na galáxia, em raios dela. Não muda depois de criado. */
+  readonly lugar: Lugar;
   readonly estrela: Estrela;
   /** O usuário já confirmou a estrela. */
   readonly estrelaCriada: boolean;
@@ -16,7 +21,8 @@ export interface Sistema {
   readonly planetas: readonly Escolhas[];
 }
 
-export const sistemaInicial = (): Sistema => ({ estrela: SOL, estrelaCriada: false, momento: 0, planetas: [] });
+export const sistemaInicial = (dados: Partial<Sistema> = {}): Sistema =>
+  ({ id: crypto.randomUUID(), nome: '', lugar: LUGAR_DO_SOL, estrela: SOL, estrelaCriada: false, momento: 0, planetas: [], ...dados });
 export const criados = (s: Sistema): Escolhas[] => s.planetas.filter((p) => p.corpoCriado);
 export const acharPlaneta = (s: Sistema, id: string | null): Escolhas | undefined => s.planetas.find((p) => p.id === id);
 /** Até onde alguma história já vai. */
@@ -40,8 +46,8 @@ export function mudarEstrela(s: Sistema, estrela: Estrela): Sistema {
 }
 
 /** O primeiro número livre. */
-export function nomeLivre(s: Sistema, nome: (numero: number) => string): string {
-  for (let n = 1; ; n++) if (!s.planetas.some((p) => p.nome === nome(n))) return nome(n);
+export function nomeLivre(usados: readonly { readonly nome: string }[], nome: (numero: number) => string): string {
+  for (let n = 1; ; n++) if (!usados.some((p) => p.nome === nome(n))) return nome(n);
 }
 
 export const estrelaDoMomento = (s: Sistema): Estrela => estrelaEm(s.estrela, s.momento);

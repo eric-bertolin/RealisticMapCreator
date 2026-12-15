@@ -25,9 +25,14 @@ const periodo = (anos: number): string => {
 const duracao = (horas: number): string =>
   horas < 72 ? `${numero(horas, 1)} h` : horas < 700 * 24 ? `${numero(horas / 24, horas < 2400 ? 1 : 0)} dias` : `${numero(horas / 8766, 1)} anos`;
 
+const quantos = (n: number, um: string, varios: string) => (n ? `${numero(n)} ${n === 1 ? um : varios}` : `Nenhum ${um}`);
+const ANOS_LUZ_POR_KPC = 3261.6;
+const anosLuz = (kpc: number): string => `${curto(Math.round(kpc * ANOS_LUZ_POR_KPC / 100) / 10)} mil anos-luz`;
+const vezesOSol = (dex: number): string => `${curto(10 ** dex)} × o Sol`;
+
 export const pt = {
   titulo: 'Realistic Map Creator',
-  nomes: { galaxia: 'Galáxia', sistema: 'Sistema', planeta: 'Planeta', numerado: (n: number) => `Planeta ${n}` },
+  nomes: { galaxia: (n: number) => `Galáxia ${n}`, sistema: (n: number) => `Sistema ${n}`, numerado: (n: number) => `Planeta ${n}` },
   planeta: {
     nome: 'Planeta',
     etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo' },
@@ -35,14 +40,87 @@ export const pt = {
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
     refazerAcao: (acao?: string) => (acao ? `Refazer: ${acao}` : 'Nada para refazer'),
-    verSistema: 'Ver sistema', crieAntes: 'Crie o planeta para liberar as outras etapas.', lendo: 'Abrindo o planeta',
+    verSistema: 'Ver sistema', verGalaxia: 'Ver galáxia', crieAntes: 'Crie o planeta para liberar as outras etapas.', lendo: 'Abrindo o planeta',
     sortear: 'Sortear', girarGlobo: 'Girar globo', pausarGlobo: 'Pausar giro',
     verMapa: 'Ver mapa plano', verGlobo: 'Ver globo',
     salvo: 'Salvo', salvando: 'Salvando', naoSalvo: 'Não foi possível salvar neste navegador.',
-    naoAbriu: 'Não foi possível abrir a galáxia salva. Ela continua guardada neste navegador.',
+    naoAbriu: 'Não foi possível abrir esta galáxia. Ela continua guardada neste navegador.',
     naoLeu: 'Não foi possível ler este planeta no navegador.',
     comoGirar: 'Arraste fora do planeta, ou com o botão direito, para girar. A roda do mouse aproxima.',
     comoVer: 'Arraste para girar o globo ou mover o mapa. A roda do mouse aproxima.',
+  },
+  inicio: {
+    novo: 'Novo', carregar: 'Carregar', semSaves: 'Nenhuma galáxia salva neste navegador.', arquivo: 'Abrir arquivo', ajustes: 'Ajustes',
+    subtitulo: 'Crie uma galáxia, um sistema e um mundo inteiro.', lendo: 'Procurando galáxias salvas', telaInicial: 'Tela inicial', voltar: 'Voltar',
+  },
+  ajustes: {
+    espaco: 'Espaço usado no navegador', mb: (bytes: number) => (bytes < 1e5 ? 'menos de 0,1 MB' : `${numero(bytes / 1e6, 1)} MB`),
+    protecao: 'Proteção contra limpeza automática', protegido: { sim: 'Ativa', nao: 'Não concedida pelo navegador' },
+    aviso: 'Limpar os dados do site apaga todas as galáxias. Baixe o arquivo das que você quer guardar.',
+    depois: 'God Mode e exportação de planetas vão ficar aqui.', semDados: 'O navegador não informou o espaço usado.', fechar: 'Fechar',
+  },
+  biblioteca: {
+    titulo: 'Galáxias salvas', vazia: 'Nenhuma galáxia salva neste navegador.',
+    abrir: 'Abrir', renomear: 'Renomear', baixar: 'Baixar', excluir: 'Excluir', nome: 'Nome da galáxia', salvarNome: 'Salvar nome', cancelar: 'Cancelar', ocupada: 'Trabalhando no arquivo',
+    resumo: (sistemas: number, planetas: number) => `${quantos(sistemas, 'sistema', 'sistemas')}, ${quantos(planetas, 'planeta', 'planetas').toLowerCase()}`,
+    quando: (data: string) => `Alterada em ${new Date(data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`,
+    excluirPergunta: (nome: string) => `Excluir ${nome}?`,
+    excluirAviso: 'Todos os sistemas e planetas dela serão apagados deste navegador. Não dá para desfazer. Se quiser guardar uma cópia, baixe o arquivo antes.',
+    existe: (nome: string) => `${nome} já está salva aqui`,
+    existeTexto: (aqui: string, arquivo: string) => `A versão do navegador foi alterada em ${aqui}. A do arquivo, em ${arquivo}. Substituir apaga a do navegador.`,
+    data: (data: string) => new Date(data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+    substituir: 'Substituir', ambas: 'Guardar as duas', copia: (nome: string) => `${nome} (cópia)`,
+    erros: {
+      invalido: 'Este arquivo não é uma galáxia salva por este programa, ou está danificado.',
+      versaoNova: 'Esta galáxia foi salva por uma versão mais nova do programa. Atualize o programa para abri-la.',
+      incompleto: 'Faltam partes nesta galáxia, e ela não pode ser aberta.',
+      naoListou: 'Não foi possível ler as galáxias salvas neste navegador.',
+      naoBaixou: 'Não foi possível montar o arquivo.', naoGravou: 'Não foi possível salvar neste navegador.',
+    },
+  },
+  galaxia: {
+    escolhaTipo: 'Escolha o tipo da galáxia', tipo: 'Tipo',
+    tipos: { espiral: 'Espiral', eliptica: 'Elíptica', lenticular: 'Lenticular', irregular: 'Irregular' },
+    sobre: {
+      espiral: 'Disco com braços, como a Via Láctea. O melhor lugar para a vida é um anel longe do centro.',
+      eliptica: 'Bola de estrelas velhas, quase sem gás. Os cientistas discordam: ela pode ter muitos planetas habitáveis, ou ter sido esterilizada no início violento.',
+      lenticular: 'Disco sem braços, com um centro grande e velho. A vida teria mais chance longe do centro.',
+      irregular: 'Pequena e sem forma definida. Tem poucos elementos pesados, e planetas rochosos seriam mais raros.',
+    },
+    avisoDoTipo: 'Poucos elementos pesados',
+    aparencia: 'Aparência', nome: 'Nome da galáxia', sortear: 'Sortear galáxia', voltarAoPadrao: 'Voltar ao padrão', criar: 'Criar galáxia',
+    cores: 'Cores', corDoCentro: 'Centro', corDoDisco: { espiral: 'Braços', eliptica: 'Borda', lenticular: 'Disco', irregular: 'Regiões jovens' },
+    forma: 'Forma',
+    formas: {
+      nucleo: 'Brilho do centro', bracos: 'Braços', abertura: 'Abertura dos braços', barra: 'Barra central', poeira: 'Poeira', achatamento: 'Achatamento', desordem: 'Desordem',
+    },
+    parte: (v: number) => `${numero(100 * v)}%`, quantidade: (v: number) => numero(v),
+    vida: 'O que afeta a vida', tamanho: 'Diâmetro', diametro: (kpc: number) => anosLuz(2 * kpc), metais: 'Elementos pesados', vezesOSol,
+    tamanhoAjuda: 'Em uma galáxia maior, a região favorável fica mais longe do centro.',
+    metaisAjuda: 'Na distância equivalente à do Sol. É a matéria-prima dos planetas rochosos.',
+    avisos: {
+      pobre: 'Poucos elementos pesados: planetas rochosos grandes seriam raros em boa parte da galáxia.',
+      impossivel: 'Com tão poucos elementos pesados, nem o centro da galáxia teria planetas rochosos.',
+    },
+    impossivelTitulo: 'Galáxia sem planetas earthlike', impossivelTexto: 'Nessa galáxia é impossível criar planetas capazes de desenvolver vida como na Terra. Tem certeza que deve prosseguir?',
+    prosseguir: 'Prosseguir', voltar: 'Voltar',
+    sistemas: 'Sistemas', vazia: 'Você ainda não criou nenhum sistema.', criarSistema: 'Criar sistema', baixar: 'Baixar galáxia', baixarAjuda: 'O programa salva sozinho neste navegador. O arquivo é a sua cópia de segurança.',
+    escolhaLugar: 'Onde fica o sistema?', escolhaLugarAjuda: 'Passe o mouse pela galáxia e clique para escolher. Nenhum lugar é proibido, mas ele não muda depois.',
+    legenda: { bom: 'Favorável à vida', medio: 'Intermediário', ruim: 'Desfavorável' },
+    discordancia: 'As cores comparam lugares. A ciência ainda discute onde fica a região habitável.',
+    distancia: 'Distância do centro', anosLuz, perigo: 'Supernovas por perto', vezesATerra: (v: number) => `${v >= 20 ? 'mais de 20' : curto(Number(v.toPrecision(2)))} × a Terra`,
+    motivos: {
+      supernovas: 'Perto demais do centro: explosões de estrelas poderiam acabar com a vida.',
+      poucosMetais: 'Poucos elementos pesados: planetas rochosos grandes seriam raros.',
+      muitosMetais: 'Muitos elementos pesados: planetas gigantes seriam comuns e poderiam destruir os pequenos.',
+    },
+    semMotivos: 'Elementos pesados suficientes e poucas supernovas.',
+    fora: 'Esse ponto fica fora da galáxia.', criarAqui: 'Continuar para a estrela', cancelar: 'Cancelar',
+    abrir: 'Abrir sistema', excluir: 'Excluir', nomeDoSistema: 'Nome', estrelas: 'Estrela', planetas: 'Planetas', lugar: 'Lugar', chance: 'Vida neste lugar', imagem: (nome: string) => `Imagem de ${nome}`,
+    excluirPergunta: (nome: string) => `Excluir ${nome}?`,
+    excluirAviso: (planetas: number) => `A estrela${planetas ? ` e ${planetas === 1 ? 'o planeta' : `os ${planetas} planetas`} dela` : ''} serão apagados. Não dá para desfazer. Se quiser guardar uma cópia, baixe a galáxia antes.`,
+    ajuda: 'Arraste para girar, use a roda para aproximar e clique em um sistema para ver o resumo.',
+    quantosPlanetas: (n: number) => quantos(n, 'planeta', 'planetas'),
   },
   acoes: {
     estrela: 'estrela', sortearEstrela: 'sortear estrela', sol: 'usar o Sol', criarEstrela: 'criar estrela',
@@ -102,6 +180,11 @@ export const pt = {
     confirmar: 'Desbloquear',
     massa: 'Massa', massas: (v: number) => `${curto(v)} × o Sol`,
     idade: 'Idade', tempo, metais: 'Elementos pesados', vezesOSol: (v: number) => `${curto(10 ** v)} × o Sol`,
+    metaisEstranhos: {
+      muitos: (esperado: string) => `Elementos pesados demais para este lugar da galáxia, onde o esperado é ${esperado}. Dá para seguir assim.`,
+      poucos: (esperado: string) => `Elementos pesados de menos para este lugar da galáxia, onde o esperado é ${esperado}. Dá para seguir assim.`,
+    },
+    usarEsperado: 'Usar o esperado',
     metaisAjuda: 'Tudo que não é hidrogênio nem hélio. É a matéria-prima dos planetas rochosos.',
     permite: 'Permite planetas earthlike', naoPermite: 'Não permite planetas earthlike',
     dados: 'Dados calculados', tipo: 'Tipo',
@@ -178,7 +261,7 @@ export const pt = {
     },
   },
   sistema: {
-    nome: 'Sistema', vazio: 'Só a estrela, por enquanto.', criar: 'Criar planeta', continuar: 'Continuar o planeta em criação',
+    vazio: 'Só a estrela, por enquanto.', criar: 'Criar planeta', continuar: 'Continuar o planeta em criação',
     estrela: 'Estrela', verEstrela: 'Ver estrela', planetas: 'Planetas',
     abrir: 'Abrir planeta', excluir: 'Excluir', nomeDoPlaneta: 'Nome',
     distancia: 'Distância', ano: 'Ano', temperatura: 'Temperatura estimada', vida: 'Vida',

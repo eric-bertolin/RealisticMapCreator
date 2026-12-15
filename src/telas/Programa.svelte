@@ -1,10 +1,17 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Banco } from '../armazenamento/banco';
+  import { Banco, protegerDados } from '../armazenamento/banco';
+  import { Biblioteca } from '../estado/biblioteca.svelte';
   import { Sessao } from '../estado/sessao.svelte';
+  import { nomeLivre } from '../estado/sistema';
+  import type { Galaxia as DadosDaGalaxia, Lugar as LugarNaGalaxia } from '../nucleo/galaxia';
   import { GRADE_MEDIA } from '../nucleo/grade';
   import { textos } from '../textos';
   import { Globo } from '../visual/globo';
+  import Ajustes from './Ajustes.svelte';
+  import CriarGalaxia from './CriarGalaxia.svelte';
+  import Galaxia from './Galaxia.svelte';
+  import Inicio from './Inicio.svelte';
   import PainelClima from './PainelClima.svelte';
   import PainelContinentes from './PainelContinentes.svelte';
   import PainelEstrela from './PainelEstrela.svelte';
@@ -15,7 +22,7 @@
   import Sistema from './Sistema.svelte';
 
   type Etapa = keyof typeof textos.planeta.etapas;
-  type Lugar = 'estrela' | 'sistema' | 'planeta';
+  type Lugar = 'inicio' | 'nova' | 'galaxia' | 'estrela' | 'sistema' | 'planeta';
   const t = textos.planeta;
   const etapas = Object.entries(t.etapas) as [Etapa, string][];
 
@@ -24,14 +31,15 @@
   let larguraDaJanela = $state(0);
   let globo = $state.raw<Globo>();
   let semVideo = $state(false);
-  /** Nulo até saber se há uma galáxia salva. */
-  let lugar = $state<Lugar | null>(null);
+  let lugar = $state<Lugar>('inicio');
   let etapa = $state<Etapa>('planeta');
   let simularJa = $state(false);
   let girando = $state(false);
   let emMapa = $state(false);
   let quadros = $state<number | null>(null);
-  const sessao = new Sessao(new Banco());
+  const banco = new Banco(), sessao = new Sessao(banco), biblioteca = new Biblioteca(banco);
+  const margem = $derived(larguraDaJanela > 720 ? 356 : 0);
+  const noSistema = $derived(lugar === 'estrela' || lugar === 'sistema' || lugar === 'planeta');
 
   const feitas = $derived<Record<Etapa, boolean>>({
     planeta: sessao.escolhas.corpoCriado,
@@ -52,7 +60,6 @@
     } catch {
       semVideo = true;
     }
-    void sessao.abrir().then((havia) => { lugar = havia ? 'sistema' : 'estrela'; });
     return () => { sessao.encerrar(); globo?.destruir(); };
   });
 
@@ -72,15 +79,39 @@
   $effect(() => { if (sessao.pergunta) passado.showModal(); else passado.close(); });
   $effect(() => { if (globo) globo.emMapa = emMapa; });
   $effect(() => { if (globo) globo.girando = girando && lugar === 'planeta'; });
-  $effect(() => { if (globo) globo.margemDireita = larguraDaJanela > 720 ? 356 : 0; });
+  $effect(() => { if (globo) globo.margemDireita = margem; });
 
   // O planeta aberto pode sumir do sistema ao desfazer.
   $effect(() => { if (lugar === 'planeta' && !sessao.aberto) lugar = 'sistema'; });
+  // Desfazer pode chegar a antes da estrela.
+  $effect(() => { if (lugar === 'sistema' && !sessao.sistema.estrelaCriada) lugar = 'estrela'; });
 
   function irPara(novo: Lugar) {
     sessao.desbloqueada = false;
     simularJa = false;
     lugar = novo;
+  }
+  async function irParaOInicio() {
+    const salvo = sessao.salvo(); // começa antes de fechar, e a lista espera terminar
+    sessao.fecharGalaxia();
+    await salvo;
+    irPara('inicio');
+  }
+  function criarGalaxia(nome: string, g: DadosDaGalaxia) {
+    sessao.criarGalaxia(nome, g);
+    void protegerDados();
+    irPara('galaxia');
+  }
+  async function abrirGalaxia(id: string) { if (await sessao.abrirGalaxia(id)) irPara('galaxia'); }
+  function criarSistema(onde: LugarNaGalaxia) {
+    sessao.novoSistema(onde);
+    irPara('estrela');
+  }
+  function verGalaxia() {
+    // Sem estrela, o sistema não chegou a existir.
+    if (!sessao.sistema.estrelaCriada) sessao.fecharSistema();
+    void sessao.salvo();
+    irPara('galaxia');
   }
   async function abrirPlaneta(id: string) {
     const outro = id !== sessao.aberto;
@@ -110,7 +141,7 @@
   }
 
   function teclado(e: KeyboardEvent) {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (!noSistema || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
     if (document.querySelector('dialog[open]') || document.querySelector('[data-simulacao]')) return;
     const tecla = e.key.toLowerCase();
@@ -123,17 +154,30 @@
 
 <svelte:window bind:innerWidth={larguraDaJanela} onkeydown={teclado} />
 
-<canvas bind:this={tela} aria-label={t.nome} class:desenho={emDesenho && lugar === 'planeta'} class:escondida={lugar === 'sistema'}></canvas>
-{#if lugar === 'sistema' && globo}
-  <Sistema {sessao} {simularJa} margem={larguraDaJanela > 720 ? 356 : 0} abrir={abrirPlaneta} criar={criarPlaneta} verEstrela={() => irPara('estrela')} aoSemVideo={() => (semVideo = true)} />
+<canvas bind:this={tela} aria-label={t.nome} class:desenho={emDesenho && lugar === 'planeta'} class:escondida={lugar !== 'planeta' && lugar !== 'estrela'}></canvas>
+{#if semVideo}<!-- O aviso fica no painel, abaixo. -->
+{:else if lugar === 'inicio'}
+  <Inicio {biblioteca} erro={sessao.erro} novo={() => irPara('nova')} abrir={abrirGalaxia} aoSemVideo={() => (semVideo = true)} />
+{:else if lugar === 'nova'}
+  <CriarGalaxia {margem} nomeSugerido={nomeLivre(biblioteca.itens ?? [], textos.nomes.galaxia)} sair={() => irPara('inicio')} criar={criarGalaxia} aoSemVideo={() => (semVideo = true)} />
+{:else if lugar === 'galaxia' && sessao.galaxia}
+  <Galaxia {sessao} {biblioteca} {margem} abrir={() => irPara('sistema')} criar={criarSistema} aoSemVideo={() => (semVideo = true)} />
+{:else if lugar === 'sistema' && globo && sessao.comSistema}
+  <Sistema {sessao} {simularJa} {margem} abrir={abrirPlaneta} criar={criarPlaneta} verEstrela={() => irPara('estrela')} aoSemVideo={() => (semVideo = true)} />
 {/if}
 
+{#if lugar !== 'inicio' && lugar !== 'nova'}
 <header>
   <div class="botoes">
-    <button type="button" disabled={!sessao.paraDesfazer} title={t.desfazerAcao(sessao.paraDesfazer)}
+    {#if lugar === 'galaxia'}
+      <button type="button" onclick={irParaOInicio}>{textos.inicio.telaInicial}</button>
+    {:else}
+      <button type="button" onclick={verGalaxia}>{t.verGalaxia}</button>
+      <button type="button" disabled={!sessao.paraDesfazer} title={t.desfazerAcao(sessao.paraDesfazer)}
       onclick={() => voltar(sessao.desfazer())}>{t.desfazer}</button>
     <button type="button" disabled={!sessao.paraRefazer} title={t.refazerAcao(sessao.paraRefazer)}
       onclick={() => voltar(sessao.refazer())}>{t.refazer}</button>
+    {/if}
     {#if lugar === 'planeta' || (lugar === 'estrela' && sessao.sistema.estrelaCriada)}
       <button type="button" onclick={() => irPara('sistema')}>{t.verSistema}</button>
     {/if}
@@ -143,6 +187,7 @@
     {#if lugar === 'planeta' && !desenhando}
       <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
     {/if}
+    <Ajustes />
   </div>
   {#if lugar === 'planeta' && sessao.escolhas.momento && !sessao.visto}
     <button type="button" class="momento" onclick={() => escolherEtapa('tempo')}>{textos.tempo.noAlto(sessao.escolhas.momento)}</button>
@@ -152,6 +197,7 @@
     {:else if sessao.salvamento}{sessao.salvamento === 'salvo' ? t.salvo : t.salvando}{/if}
   </p>
 </header>
+{/if}
 
 {#if semVideo}
   <aside class="painel"><p class="erro" role="alert">{textos.semVideo}</p></aside>

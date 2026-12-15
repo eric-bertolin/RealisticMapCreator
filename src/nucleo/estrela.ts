@@ -144,6 +144,10 @@ export function sortearEstrela(s: { entre(a: number, b: number): number }, earth
   return { massa, idade: s.entre(l.idade[0], l.idade[1]), metais: s.entre(Math.max(-0.5, l.metais[0]), 0.35) };
 }
 
+/** Letra da classe, pela temperatura da superfície, em K. */
+export const tipoDaEstrela = (temperatura: number) =>
+  ([[3700, 'M'], [5200, 'K'], [6000, 'G'], [7500, 'F'], [10_000, 'A'], [30_000, 'B']] as const).find(([ate]) => temperatura < ate)?.[1] ?? 'O';
+
 /** Cor aparente, em luz linear de 0 a 1: luz de um corpo quente vista pelas três cores da tela. */
 export function corDaEstrela(kelvin: number): [number, number, number] {
   // Planck em 610, 550 e 465 nm, dividido pelo branco de 6500 K.

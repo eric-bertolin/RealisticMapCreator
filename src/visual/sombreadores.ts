@@ -547,3 +547,67 @@ export const fragmentoDaOrbita = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
+
+/** Estrelas, gás e poeira da galáxia. O tamanho é em raios dela, e cada ponto tem no mínimo um pixel. */
+export const verticeDaGalaxia = /* glsl */ `
+  attribute vec4 cor;
+  attribute float tamanho;
+  uniform float altura;
+  varying vec4 vCor;
+  void main() {
+    vec4 lugar = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * lugar;
+    float pixels = tamanho * altura / -lugar.z;
+    gl_PointSize = clamp(pixels, 1.5, 512.0);
+    // Um ponto que não pode diminuir mais perde brilho.
+    vCor = vec4(cor.rgb, cor.a * min(1.0, pixels * pixels / 2.25));
+  }
+`;
+export const fragmentoDaGalaxia = /* glsl */ `
+  varying vec4 vCor;
+  void main() {
+    float r = 2.0 * length(gl_PointCoord - 0.5);
+    float forca = vCor.a * pow(max(0.0, 1.0 - r), 2.0);
+    if (forca < 0.00005) discard;
+    gl_FragColor = vec4(vCor.rgb, forca); // a cor da tela só é acertada na revelação
+  }
+`;
+
+/** Traz qualquer soma de luz para a faixa da tela, sem mudar o tom. Só o que brilha muito fica mais claro. */
+export const verticeDaRevelacao = /* glsl */ `
+  varying vec2 vOnde;
+  void main() { vOnde = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+export const fragmentoDaRevelacao = /* glsl */ `
+  uniform sampler2D luz;
+  varying vec2 vOnde;
+  void main() {
+    vec3 soma = texture2D(luz, vOnde).rgb;
+    float total = max(max(soma.r, soma.g), max(soma.b, 1e-6));
+    float claro = 1.0 - exp(-0.85 * total);
+    vec3 cor = mix(soma / total, vec3(1.0), 0.55 * smoothstep(1.2, 9.0, total)) * claro;
+    gl_FragColor = vec4(cor, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Chance de vida em cada distância do centro: vermelho, amarelo e verde, com bordas suaves. */
+export const verticeDaRegiao = /* glsl */ `
+  varying vec2 vLugar;
+  void main() {
+    vLugar = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+export const fragmentoDaRegiao = /* glsl */ `
+  uniform sampler2D chances;
+  uniform float alcance;
+  varying vec2 vLugar;
+  void main() {
+    float r = length(vLugar) / alcance;
+    float chance = texture2D(chances, vec2(r, 0.5)).r;
+    vec3 ruim = vec3(0.86, 0.25, 0.20), medio = vec3(0.93, 0.72, 0.25), bom = vec3(0.25, 0.85, 0.48);
+    vec3 cor = chance < 0.5 ? mix(ruim, medio, chance * 2.0) : mix(medio, bom, chance * 2.0 - 1.0);
+    gl_FragColor = vec4(cor, 0.36 * (1.0 - smoothstep(0.86, 1.0, r)));
+  }
+`;

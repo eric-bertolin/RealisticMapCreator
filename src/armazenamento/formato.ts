@@ -1,3 +1,4 @@
+import { galaxiaValida, LUGAR_DO_SOL, VIA_LACTEA, type Galaxia, type Lugar } from '../nucleo/galaxia';
 import { SOL, type Estrela } from '../nucleo/estrela';
 import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
 import { ORBITA_PLANA, type Orbita } from '../nucleo/orbitas';
@@ -10,12 +11,10 @@ import type { Evento } from '../nucleo/tectonica';
  * O texto (JSON) guarda escolhas e sementes. Mapas e histórico são "blocos":
  * listas de números guardadas à parte e citadas pelo identificador. Um bloco
  * nunca é alterado depois de criado; uma mudança cria outro bloco.
- *
- * Os tipos de galáxia, estrela e planeta crescem nas próximas partes do plano.
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 5;
+export const VERSAO_DO_FORMATO = 6;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -32,12 +31,16 @@ export interface Save {
   nome: string;
   criadoEm: string;
   alteradoEm: string;
+  galaxia: Galaxia;
+  /** Só os que já têm estrela criada. */
   sistemas: Sistema[];
 }
 
 export interface Sistema {
   id: string;
   nome: string;
+  /** Na galáxia, em raios dela. */
+  lugar: Lugar;
   /** `criada`: o usuário confirmou a estrela. Antes disso, é só a prévia. */
   estrela: Estrela & { criada: boolean };
   /** Momento do sistema inteiro, em milhões de anos desde o começo. Um planeta pode ainda não ter sido calculado até ele. */
@@ -145,11 +148,11 @@ export const blocosDoPlaneta = (p: Planeta): RefBloco[] => [
 
 export const blocosCitados = (save: Save): RefBloco[] => save.sistemas.flatMap((s) => s.planetas.flatMap(blocosDoPlaneta));
 
-export function criarSave(nome: string, agora = new Date()): Save {
+export function criarSave(nome: string, galaxia: Galaxia = VIA_LACTEA, agora = new Date()): Save {
   const data = agora.toISOString();
   return {
     versaoDoFormato: VERSAO_DO_FORMATO, id: crypto.randomUUID(), nome,
-    criadoEm: data, alteradoEm: data, sistemas: [],
+    criadoEm: data, alteradoEm: data, galaxia, sistemas: [],
   };
 }
 
@@ -167,6 +170,19 @@ export class ErroDeSave extends Error {
 
 /** Confere o texto lido e o atualiza para a versão atual do formato. */
 export function migrar(lido: unknown): Save {
+  try {
+    const save = converter(lido), texto = (v: unknown) => typeof v === 'string';
+    const certo = texto(save.nome) && texto(save.alteradoEm) && Number.isFinite(Date.parse(save.alteradoEm)) && galaxiaValida(save.galaxia) && save.sistemas.every((s) =>
+      texto(s.id) && texto(s.nome) && s.lugar.length === 2 && s.lugar.every(Number.isFinite) && s.planetas.every((p) => texto(p.id) && texto(p.nome)));
+    if (certo) return save;
+  } catch (e) {
+    if (e instanceof ErroDeSave) throw e;
+    // Faltava alguma parte do texto.
+  }
+  throw new ErroDeSave('invalido');
+}
+
+function converter(lido: unknown): Save {
   const save = lido as Partial<Save> | null;
   if (!save || typeof save !== 'object' || !Number.isInteger(save.versaoDoFormato)
     || typeof save.id !== 'string' || !Array.isArray(save.sistemas))
@@ -205,6 +221,13 @@ export function migrar(lido: unknown): Save {
       s.momentoMa = s.planetas[0]?.momentoMa ?? 0;
     }
     save.versaoDoFormato = 5;
+  }
+  // Até a versão 5, a galáxia não tinha tipo nem forma, havia um só sistema, sem lugar, e a estrela era salva antes de ser criada.
+  if (save.versaoDoFormato! < 6) {
+    save.galaxia = VIA_LACTEA;
+    save.sistemas = save.sistemas.filter((s) => s.estrela.criada);
+    for (const s of save.sistemas) s.lugar = LUGAR_DO_SOL;
+    save.versaoDoFormato = 6;
   }
   return save as Save;
 }

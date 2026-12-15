@@ -53,11 +53,56 @@ async function abrirPlaneta(page: Page, nome = 'Planeta 1') {
 const gerado = (page: Page) =>
   expect(medida(page, 'completo')).not.toHaveText('–', { timeout: 30_000 });
 
-test.beforeEach(async ({ page }) => {
+const exato = (page: Page, nome: string) => page.getByRole('button', { name: nome, exact: true });
+const tela = (page: Page) => page.locator('canvas').first();
+/** Passa o mouse pela galáxia, da esquerda para o centro, até achar um lugar do nível pedido, e clica. */
+async function escolherLugar(page: Page, nivel: 'bom' | 'medio' | 'ruim' = 'bom') {
+  await exato(page, 'Criar sistema').click();
+  const caixa = (await tela(page).boundingBox())!;
+  for (let x = caixa.x + 0.12 * caixa.width; x < caixa.x + 0.5 * caixa.width; x += 12) {
+    await page.mouse.move(x, caixa.y + 0.55 * caixa.height);
+    if (await page.locator(`[data-lugar="${nivel}"]`).isVisible()) {
+      await page.mouse.click(x, caixa.y + 0.55 * caixa.height);
+      await expect(exato(page, 'Continuar para a estrela')).toBeEnabled();
+      return;
+    }
+  }
+  throw new Error(`nenhum lugar ${nivel}`);
+}
+/** Da tela inicial até a estrela de um sistema novo, igual ao Sol. */
+async function novaGalaxia(page: Page, tipo = 'espiral') {
+  await exato(page, 'Novo').click();
+  await page.locator(`[data-tipo="${tipo}"]`).click();
+  await exato(page, 'Criar galáxia').click();
+}
+async function novoSistema(page: Page) {
+  await escolherLugar(page);
+  await exato(page, 'Continuar para a estrela').click();
+  await exato(page, 'Usar o Sol').click();
+  await expect(botao(page, 'Criar estrela')).toBeVisible();
+}
+/** Recarrega a página e volta ao sistema pela lista de galáxias. */
+async function reabrir(page: Page, sistema = 'Sistema 1') {
+  await page.reload();
+  await exato(page, 'Carregar').click();
+  await exato(page, 'Abrir').first().click();
+  await page.locator('[data-sistemas] button', { hasText: sistema }).click();
+  await exato(page, 'Abrir sistema').click();
+}
+const quadrosPorSegundo = (page: Page) => page.evaluate(() => new Promise<number>((pronto) => {
+  let n = 0;
+  const inicio = performance.now();
+  const contar = (t: number) => { n++; if (t - inicio < 2000) requestAnimationFrame(contar); else pronto(Math.round((n * 1000) / (t - inicio))); };
+  requestAnimationFrame(contar);
+}));
+
+test.beforeEach(async ({ page }, info) => {
   page.on('pageerror', (e) => { throw e; });
   page.on('console', (m) => { if (m.type() === 'error') throw new Error(m.text()); });
   await page.goto('./');
-  await expect(botao(page, 'Criar estrela')).toBeVisible();
+  if (info.titlePath.some((t) => t.startsWith('galáxia'))) return;
+  await novaGalaxia(page);
+  await novoSistema(page);
 });
 
 test('nada é gerado sem pedir', async ({ page }) => {
@@ -176,7 +221,7 @@ test('salva sozinho, reabre igual e cria outro planeta sem mexer no primeiro', a
   await salvo(page);
   const resumo = await page.locator('[data-resumo]').innerText();
 
-  await page.reload();
+  await reabrir(page);
   await abrirPlaneta(page);
   await gerado(page); // o relevo não é salvo, é refeito
   expect(await page.locator('[data-resumo]').innerText()).toBe(resumo);
@@ -309,7 +354,7 @@ test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ p
   await page.waitForTimeout(600);
   await salvo(page);
   const tamanho = await page.evaluate(async () => Math.round(((await navigator.storage.estimate()).usage ?? 0) / 1e6));
-  await page.reload();
+  await reabrir(page);
   await abrirPlaneta(page);
   await refeito(page);
   expect(await page.locator('[data-resumo]').innerText()).toBe(fim);
@@ -431,7 +476,7 @@ test('cria uma estrela e um planeta earthlike do zero', async ({ page }, info) =
   // Tudo volta igual ao reabrir.
   const dados = await page.locator('[data-dados-do-planeta]').innerText();
   await salvo(page);
-  await page.reload();
+  await reabrir(page);
   await abrirPlaneta(page);
   await gerado(page);
   await aba(page, 'Planeta').click();
@@ -559,7 +604,7 @@ test('monta um sistema estável, com órbitas, escala real, nomes e exclusão', 
   await expect.poll(() => planetas(page)).toBe(6);
   await page.waitForTimeout(600);
   await salvo(page);
-  await page.reload();
+  await reabrir(page);
   await expect(naLista(page, 'Azul')).toBeVisible();
   expect(await planetas(page)).toBe(6);
 });
@@ -656,4 +701,131 @@ test('o tempo é do sistema inteiro, e cada planeta o alcança ao ser aberto', a
   await abrirPlaneta(page);
   await aba(page, 'Tempo').click();
   await expect.poll(() => momento(page)).toBe(0);
+});
+
+test.describe('galáxia e tela inicial', () => {
+  const sistemas = (page: Page) => page.locator('[data-sistemas]').getAttribute('data-sistemas').then(Number);
+  const galaxias = (page: Page) => page.locator('[data-galaxias]').getAttribute('data-galaxias').then(Number);
+  /** Maior travada da tela principal enquanto `fazer` roda. */
+  async function travada(page: Page, fazer: () => Promise<void>) {
+    await page.evaluate(() => {
+      const w = window as unknown as { maior: number };
+      w.maior = 0;
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) w.maior = Math.max(w.maior, e.duration); }).observe({ type: 'longtask' });
+    });
+    await fazer();
+    await page.waitForTimeout(300);
+    return page.evaluate(() => Math.round((window as unknown as { maior: number }).maior));
+  }
+
+  test('galáxia: cria, avisa, posiciona, resume e reabre dois sistemas', async ({ page }, info) => {
+    await expect(exato(page, 'Carregar')).toBeDisabled(); // nada salvo ainda
+    await page.waitForTimeout(1500);
+    const quadrosNoInicio = await quadrosPorSegundo(page);
+    await page.screenshot({ path: info.outputPath('inicio.png') });
+
+    // Galáxia impossível: aviso e popup, sem impedimento.
+    await exato(page, 'Novo').click();
+    await page.screenshot({ path: info.outputPath('tipos.png') });
+    await page.locator('[data-tipo="irregular"]').click();
+    await levar(page, 'metais-da-galaxia', 0);
+    await expect(page.locator('[data-parecer-da-galaxia="impossivel"]')).toBeVisible();
+    await exato(page, 'Criar galáxia').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Voltar' }).click();
+    await expect(page.locator('#nome-da-galaxia')).toBeVisible();
+    await exato(page, 'Voltar').click();
+
+    // Mudar a forma remonta a galáxia na tela principal.
+    await page.locator('[data-tipo="espiral"]').click();
+    const trava = await travada(page, async () => {
+      for (const v of [100, 900, 300, 700]) { await levar(page, 'forma-bracos', v); await page.waitForTimeout(150); }
+      await levar(page, 'diametro', 800);
+    });
+    await page.locator('#nome-da-galaxia').fill('Andrômeda de teste');
+    await exato(page, 'Criar galáxia').click();
+    await expect(page.locator('[data-sistemas="0"]')).toBeAttached();
+
+    // Primeiro sistema, num lugar ruim, com estrela fora do esperado.
+    await escolherLugar(page, 'ruim');
+    await page.screenshot({ path: info.outputPath('regiao.png') });
+    await exato(page, 'Continuar para a estrela').click();
+    await levar(page, 'metais', 0);
+    await expect(page.locator('[data-aviso="metais"]')).toBeVisible();
+    await exato(page, 'Usar o esperado').click();
+    await expect(page.locator('[data-aviso="metais"]')).toBeHidden();
+    await novoPlaneta(page);
+    await botao(page, 'Criar planeta').click();
+    await exato(page, 'Ver galáxia').click();
+    await expect(page.locator('[data-planetas-do-sistema="1"]')).toBeVisible();
+    await page.locator('#nome-do-sistema').fill('Perto do centro');
+    await page.locator('#nome-do-sistema').press('Enter');
+    await expect(page.locator('[data-resumo-do-sistema="Perto do centro"]')).toBeVisible();
+
+    // Segundo sistema.
+    await novoSistema(page);
+    await botao(page, 'Criar estrela').click();
+    await exato(page, 'Ver galáxia').click();
+    await expect.poll(() => sistemas(page)).toBe(2);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: info.outputPath('galaxia.png') });
+    const quadrosNaGalaxia = await quadrosPorSegundo(page);
+
+    // Excluir avisa e apaga; reabrir traz o que sobrou.
+    await page.locator('[data-sistemas] button', { hasText: 'Sistema' }).click();
+    await exato(page, 'Excluir').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Excluir' }).click();
+    await expect.poll(() => sistemas(page)).toBe(1);
+    await salvo(page);
+    const inicio = Date.now();
+    await reabrir(page, 'Perto do centro');
+    await expect(page.locator('[data-planetas]')).toBeVisible();
+    const abrir = (Date.now() - inicio) / 1000;
+    expect(await planetas(page)).toBeGreaterThanOrEqual(1);
+    console.log(JSON.stringify({ quadrosNoInicio, quadrosNaGalaxia, travadaNaForma: trava, reabrirSistema: abrir }));
+    expect(quadrosNoInicio).toBeGreaterThanOrEqual(30);
+    expect(trava).toBeLessThan(400); // medição; a meta de 0,1 s vale para a tela principal parada
+  });
+
+  test('galáxia: baixa, carrega, resolve o conflito, renomeia, exclui e recusa arquivo inválido', async ({ page }) => {
+    await novaGalaxia(page);
+    await novoSistema(page);
+    await botao(page, 'Criar estrela').click();
+    await exato(page, 'Ver galáxia').click();
+    await salvo(page);
+    const baixando = page.waitForEvent('download');
+    await exato(page, 'Baixar galáxia').click();
+    const arquivo = await baixando;
+    expect(arquivo.suggestedFilename()).toMatch(/\.galaxia$/);
+    const caminho = await arquivo.path();
+
+    await exato(page, 'Tela inicial').click();
+    await page.locator('[data-arquivo]').setInputFiles(caminho);
+    await expect(page.getByRole('dialog')).toContainText('já está salva aqui');
+    await exato(page, 'Guardar as duas').click();
+    await expect(page.locator('[data-sistemas="1"]')).toBeVisible();
+    await exato(page, 'Tela inicial').click();
+    await exato(page, 'Carregar').click();
+    await expect.poll(() => galaxias(page)).toBe(2);
+    await expect(page.locator('[data-galaxias] h2', { hasText: '(cópia)' })).toBeVisible();
+
+    // Substituir não cria outra.
+    await page.locator('[data-arquivo]').setInputFiles(caminho);
+    await exato(page, 'Substituir').click();
+    await expect(page.locator('[data-sistemas="1"]')).toBeVisible();
+    await exato(page, 'Tela inicial').click();
+    await exato(page, 'Carregar').click();
+    await expect.poll(() => galaxias(page)).toBe(2);
+
+    await exato(page, 'Renomear').first().click();
+    await page.getByLabel('Nome da galáxia').fill('Renomeada');
+    await exato(page, 'Salvar nome').click();
+    await expect(page.locator('[data-galaxias] h2', { hasText: 'Renomeada' })).toBeVisible();
+    await exato(page, 'Excluir').first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Excluir' }).click();
+    await expect.poll(() => galaxias(page)).toBe(1);
+
+    await page.locator('[data-arquivo]').setInputFiles({ name: 'estragado.galaxia', mimeType: 'application/zip', buffer: Buffer.from('não é uma galáxia') });
+    await expect(page.getByRole('alert')).toContainText('não é uma galáxia salva');
+    expect(await galaxias(page)).toBe(1);
+  });
 });

@@ -1,6 +1,6 @@
 /** A passagem do sistema aberto para o save, e a volta. */
 import {
-  VERSAO_DOS_CALCULOS, adicionarBloco, criarSave,
+  VERSAO_DOS_CALCULOS, adicionarBloco,
   type Bloco, type Blocos, type FotoDoPlaneta, type Planeta, type RefBloco, type Save,
 } from '../armazenamento/formato';
 import { GRADE_MEDIA } from '../nucleo/grade';
@@ -18,25 +18,31 @@ export interface PlanetaLido {
   gerado: Gerado | null;
 }
 
-/** Guarda a galáxia aberta. Por enquanto, ela tem um sistema. */
+/** Guarda a galáxia aberta. Os sistemas que não estão na tela ficam como foram salvos. */
 export class Conversor {
   #save: Save;
   #refs = new WeakMap<Bloco, RefBloco>();
 
-  constructor(nome: string, save?: Save) { this.#save = save ?? criarSave(nome); }
-  get id(): string { return this.#save.id; }
+  constructor(save: Save) { this.#save = save; }
+  get save(): Save { return this.#save; }
+
+  #mudar(sistemas: Save['sistemas']): void { this.#save = { ...this.#save, alteradoEm: new Date().toISOString(), sistemas }; }
+  excluirSistema(id: string): void { this.#mudar(this.#save.sistemas.filter((s) => s.id !== id)); }
+  renomearSistema(id: string, nome: string): void { this.#mudar(this.#save.sistemas.map((s) => (s.id === id ? { ...s, nome } : s))); }
 
   /** Planetas que não foram abertos passam como estavam, e os mapas deles já estão guardados. */
-  paraSave(s: Sistema, gerado: (e: Escolhas) => Gerado | null, nome: string): { save: Save; blocos: Blocos } {
+  paraSave(s: Sistema, gerado: (e: Escolhas) => Gerado | null): { save: Save; blocos: Blocos } {
     const blocos: Blocos = new Map();
-    const sistema = this.#save.sistemas[0] ?? { id: crypto.randomUUID(), nome };
-    this.#save = {
-      ...this.#save, alteradoEm: new Date().toISOString(),
-      sistemas: [{
-        ...sistema, estrela: { ...s.estrela, criada: s.estrelaCriada }, momentoMa: s.momento,
+    const { sistemas } = this.#save;
+    // Um sistema só existe quando a estrela existe.
+    if (!s.estrelaCriada) this.#mudar(sistemas.filter((q) => q.id !== s.id));
+    else {
+      const novo = {
+        id: s.id, nome: s.nome, lugar: s.lugar, estrela: { ...s.estrela, criada: true }, momentoMa: s.momento,
         planetas: s.planetas.map((e) => (e.fechado ? { ...e.fechado, nome: e.nome, orbita: e.orbita } : this.#planeta(e, gerado(e), blocos))),
-      }],
-    };
+      };
+      this.#mudar(sistemas.some((q) => q.id === s.id) ? sistemas.map((q) => (q.id === s.id ? novo : q)) : [...sistemas, novo]);
+    }
     return { save: this.#save, blocos };
   }
 
@@ -69,12 +75,12 @@ export class Conversor {
     };
   }
 
-  /** O sistema do save, com todos os planetas fechados. */
-  deSave(): Sistema | null {
-    const s = this.#save.sistemas[0];
+  /** Um sistema do save, com todos os planetas fechados. */
+  deSave(id: string): Sistema | null {
+    const s = this.#save.sistemas.find((q) => q.id === id);
     if (!s) return null;
     const { criada: estrelaCriada, ...estrela } = s.estrela;
-    return { estrela, estrelaCriada, momento: s.momentoMa, planetas: s.planetas.map((p) => semMapas(p, estrela)) };
+    return { id, nome: s.nome, lugar: s.lugar, estrela, estrelaCriada, momento: s.momentoMa, planetas: s.planetas.map((p) => semMapas(p, estrela)) };
   }
 
   /** Completa um planeta fechado com os mapas dele. */
