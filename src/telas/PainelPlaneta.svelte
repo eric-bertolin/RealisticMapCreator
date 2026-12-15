@@ -22,7 +22,7 @@
 
   const c = $derived(sessao.corpo), m = $derived(sessao.mundo), temperatura = $derived(sessao.termometro);
   const tipo = $derived(sessao.tipo), rochoso = $derived(tipo === 'rochoso'), centro = $derived(sessao.centro);
-  const limites = $derived(limitesDoCorpo(c, sessao.dadosDoInicio, sessao.soEarthlike, sessao.faixaDoSatelite));
+  const limites = $derived(limitesDoCorpo(c, sessao.dadosDoInicio, sessao.soEarthlike, sessao.faixaDoSatelite, sessao.godMode));
   const tipos = $derived<TipoDeCorpo[]>(centro ? ['rochoso', 'anao'] : ['rochoso', 'gasoso', 'anao']);
   const nomesDosTipos = $derived(centro ? t.tiposDeSatelite : t.tipos);
   /** Raio do planeta, em UA, para mostrar a distância de um satélite. */
@@ -194,12 +194,19 @@
 {#if sessao.mares && sessao.mares.total >= 0.01}<p class="ajuda" data-partes-da-mare>{t.partesDaMare(sessao.mares.partes)}. {t.maresAjuda}</p>{/if}
 
 <Parecer partes={[{
-  id: 'vida', titulo: t.vida, nivel: sessao.vida.nivel, resposta: t.niveisDaVida[sessao.vida.nivel],
+  id: 'vida', titulo: t.vida, nivel: sessao.vida.nivel, resposta: sessao.escolhas.vidaForcada ? t.vidaForcada : t.niveisDaVida[sessao.vida.nivel],
   motivos: sessao.vida.motivos.map((x) => ({ texto: t.motivosDaVida[x.motivo], nivel: x.nivel })),
 }, {
   id: 'humanos', titulo: t.humanos, nivel: sessao.humanos.nivel, resposta: t.niveisHumanos[sessao.humanos.nivel],
   motivos: sessao.humanos.motivos.map((x) => ({ texto: t.motivosHumanos[x.motivo], nivel: x.nivel })),
 }]}>
+  {#if sessao.godMode}
+    <label class="marca"><input type="checkbox" checked={sessao.escolhas.vidaForcada} onchange={(ev) => sessao.forcarVida(ev.currentTarget.checked)} />{t.forcarVida}</label>
+    <p class="ajuda">{t.forcarVidaAjuda}</p>
+  {:else if sessao.escolhas.vidaForcada}
+    <p class="aviso" data-aviso="vida-forcada">{t.comVidaForcada}</p>
+    <button type="button" onclick={() => sessao.forcarVida(false)}>{t.voltarAVidaCalculada}</button>
+  {/if}
   {#if sessao.incertezas.length}
     <p class="aviso" data-incerto><strong>{t.incerto}.</strong> {t.incertoAjuda} {sessao.incertezas.map((x) => t.incertezas[x]).join(', ')}.</p>
   {/if}

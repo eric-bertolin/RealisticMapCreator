@@ -1,8 +1,18 @@
+import { fahrenheit, MILHAS2_POR_KM2, MILHAS_POR_KM, MM_POR_POLEGADA, PES_POR_METRO, unidades } from './unidades.svelte';
+
+const imperial = () => unidades.sistema === 'imperial';
 const numero = (v: number, casas = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const porcento = (v: number) => `${numero(v * 100)}%`;
 
 /** As tabelas de radiação param em 97 °C. */
-const graus = (v: number) => (v >= 96.95 ? '97 °C ou mais' : `${numero(v, 1)} °C`);
+const graus = (v: number) => (imperial() ? (v >= 96.95 ? '207 °F ou mais' : `${numero(fahrenheit(v), 1)} °F`) : v >= 96.95 ? '97 °C ou mais' : `${numero(v, 1)} °C`);
+/** Na escala de um gráfico: só o número e o símbolo de grau. */
+const grausCurtos = (v: number) => `${numero(imperial() ? fahrenheit(v) : v)}°`;
+const km = (v: number, forma: (v: number) => string = numero) => (imperial() ? `${forma(v * MILHAS_POR_KM)} mi` : `${forma(v)} km`);
+const km2 = (v: number) => (imperial() ? `${numero(v * MILHAS2_POR_KM2)} mi²` : `${numero(v)} km²`);
+const metros = (v: number, casas = 0) => (imperial() ? `${numero(v * PES_POR_METRO, casas)} pés` : `${numero(v, casas)} m`);
+const mm = (v: number) => (imperial() ? `${numero(v / MM_POR_POLEGADA, 1)} pol` : `${numero(v)} mm`);
+const chuvaCurta = (v: number) => numero(imperial() ? v / MM_POR_POLEGADA : v, imperial() ? 1 : 0);
 /** Três algarismos, do muito pequeno ao muito grande. */
 const curto = (v: number) => v.toLocaleString('pt-BR', { maximumSignificantDigits: 3 });
 const parteDoAr = (v: number) => (v < 0.001 ? `${numero(v * 1e6, v < 1e-5 ? 1 : 0)} ppm` : `${numero(v * 100, v < 0.1 ? 2 : 1)}%`);
@@ -35,10 +45,11 @@ const vezesOSol = (dex: number): string => `${curto(10 ** dex)} × o Sol`;
 export const pt = {
   titulo: 'Realistic Map Creator',
   nomes: { galaxia: (n: number) => `Galáxia ${n}`, sistema: (n: number) => `Sistema ${n}`, numerado: (n: number) => `Planeta ${n}`,
-    satelite: (planeta: string, n: number) => `${planeta} ${romano(n)}`, cinturao: (n: number) => `Cinturão ${n}`, cometa: (n: number) => `Cometa ${n}` },
+    satelite: (planeta: string, n: number) => `${planeta} ${romano(n)}`, cinturao: (n: number) => `Cinturão ${n}`, cometa: (n: number) => `Cometa ${n}`,
+    copia: (nome: string, n: number) => (n === 1 ? `${nome} (cópia)` : `${nome} (cópia ${n})`) },
   planeta: {
     nome: 'Planeta',
-    etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo' },
+    etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo', editar: 'Editar' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
@@ -60,13 +71,122 @@ export const pt = {
     espaco: 'Espaço usado no navegador', mb: (bytes: number) => (bytes < 1e5 ? 'menos de 0,1 MB' : `${numero(bytes / 1e6, 1)} MB`),
     protecao: 'Proteção contra limpeza automática', protegido: { sim: 'Ativa', nao: 'Não concedida pelo navegador' },
     aviso: 'Limpar os dados do site apaga todas as galáxias. Baixe o arquivo das que você quer guardar.',
-    depois: 'God Mode e exportação de planetas vão ficar aqui.', semDados: 'O navegador não informou o espaço usado.', fechar: 'Fechar',
+    semDados: 'O navegador não informou o espaço usado.', fechar: 'Fechar',
+    preferencias: 'Preferências', preferenciasAjuda: 'Valem para todas as galáxias e ficam só neste navegador.',
+    qualidade: 'Qualidade do visual', qualidades: { alta: 'Alta', media: 'Média', baixa: 'Baixa, para computadores mais fracos' },
+    qualidadeAjuda: 'A nitidez muda na hora. O relevo do globo, as estrelas da galáxia e os asteroides mudam ao abrir a tela de novo. Os cálculos e os dados não mudam.',
+    velocidade: 'Órbitas ao abrir um sistema', velocidades: { parada: 'Paradas', lenta: 'Devagar', normal: 'Normais', rapida: 'Depressa' },
+    unidades: 'Unidades', sistemas: { metrico: 'Métricas (°C, km, m, mm)', imperial: 'Americanas (°F, mi, pés, pol)' },
+    unidadesAjuda: 'Só na tela. O save e a exportação continuam em unidades métricas.',
+    idioma: 'Idioma', idiomas: { pt: 'Português' }, idiomaAjuda: 'Por enquanto, só português.',
+  },
+  deus: {
+    titulo: 'God Mode', ativar: 'Ativar o God Mode',
+    ajuda: 'Tira os limites físicos dos controles do planeta e da estrela, solta a luz e a temperatura da estrela e libera a edição de montanhas, rios e biomas do planeta gerado.',
+    aviso: 'Fora dos limites físicos as fórmulas são estendidas e perdem a confiança. Os avisos continuam aparecendo, mas nada é impedido.',
+    desligado: 'Ao desligar, os controles voltam aos limites físicos. Valores e edições já feitos continuam.',
+    marca: 'God Mode',
+  },
+  editar: {
+    ferramentas: 'Ferramenta',
+    nomes: { subir: 'Subir', descer: 'Descer', nivelar: 'Nivelar', rio: 'Rio', bioma: 'Bioma', apagar: 'Borracha', girar: 'Girar' },
+    ajudas: {
+      subir: 'Levanta o chão onde o pincel passa: montanhas em terra, ilhas no mar.',
+      descer: 'Abaixa o chão: vales, lagos, baías e mares.',
+      nivelar: 'Leva o chão até a altura do ponto onde a pincelada começou.',
+      rio: 'Desenhe da nascente até o mar. O leito é cavado para a água seguir o traço; se o traço acabar em terra, forma um lago.',
+      bioma: 'Força o bioma escolhido onde o pincel passa, no lugar do que o clima daria. Fica marcado como forçado na exportação.',
+      apagar: 'Tira as edições onde o pincel passa: a altura volta à calculada, o bioma volta ao do clima e os rios desenhados somem.',
+      girar: 'Arraste para girar o globo ou mover o mapa, sem editar.',
+    },
+    tamanho: 'Tamanho do pincel', km: (v: number) => km(v),
+    forca: 'Altura por pincelada', metros: (v: number) => metros(v),
+    bioma: 'Bioma',
+    falta: 'Gere o planeta na etapa Relevo para editar.',
+    soDeus: 'Ative o God Mode no botão Ajustes para editar montanhas, rios e biomas.',
+    refazendo: 'Refazendo o relevo, o clima e os biomas com a edição.',
+    momento: (v: number) => (v ? `As edições valem só neste momento (${milhoes(v)} depois do começo). Cada momento da linha do tempo tem as suas.` : 'As edições valem só no começo da linha do tempo. Cada momento tem as suas.'),
+    resumo: 'Edições neste momento', altura: 'Altura mudada', rios: 'Rios desenhados', biomas: 'Biomas forçados',
+    nenhuma: 'Nenhuma', area: km2, quantos: (n: number) => numero(n),
+    apagarTudo: 'Apagar as edições deste momento',
+    pergunta: 'Manter as edições do God Mode?',
+    perguntaTexto: 'Este momento tem montanhas, rios ou biomas editados. Eles ficam por cima do relevo novo, nos mesmos lugares, mas podem não combinar com ele.',
+    manter: 'Manter as edições', apagar: 'Apagar as edições',
+  },
+  exportacao: {
+    titulo: 'Exportar planeta',
+    ajuda: 'Gera um arquivo .zip com os dados do planeta aberto, para usar em outros programas: mapas em números, histórico e imagens.',
+    indisponivel: 'Abra um planeta rochoso e espere o relevo e o clima ficarem prontos para exportar.',
+    tamanho: 'Largura dos mapas em latitude e longitude',
+    pixels: (largura: number) => `${numero(largura)} × ${numero(largura / 2)}`,
+    exportar: 'Exportar planeta', exportando: (v: number) => `Exportando: ${porcento(v)}`,
+    erro: 'Não foi possível exportar o planeta.', semNome: 'planeta',
+    arquivo: (nome: string, momento: number) => (momento ? `${nome} - ${numero(momento)} Ma` : nome),
+    descricoes: {
+      altura: 'Altura do chão, em metros. No mar e nos lagos, a do fundo.',
+      lago: 'Profundidade da água dos lagos, em metros. Zero fora deles.',
+      drenagem: 'Área que escorre por cada ponto, em km², com o escoamento médio da Terra. Os rios são os pontos com os valores maiores.',
+      clima: 'Clima de Köppen-Geiger, pelo número da legenda "clima". Zero é mar.',
+      bioma: 'Vegetação que o clima permite, pelo número da legenda "bioma". O planeta não tem vida: é o potencial. Onde o bioma foi forçado no God Mode, vale o forçado.',
+      biomaForcado: '1 onde o bioma foi forçado no God Mode, em vez de sair do clima; 0 no resto.',
+      solo: 'Solo potencial, pelo número da legenda "solo": o que o clima, o relevo e a rocha formariam com vegetação.',
+      fertilidade: 'Fertilidade natural do solo, de 0 a 100.',
+      produtividade: 'Quanto a vegetação poderia crescer, em g de matéria seca por m² e ano (modelo de Miami, Lieth, 1975).',
+      temperaturaMediaDoAno: 'Temperatura média do ano no chão, em °C.',
+      chuvaDoAno: 'Chuva do ano, em mm.',
+      rocha: 'Rocha da crosta, pelo número da legenda "rocha".',
+      'minerios/cobre': 'Chance de cobre, de 0 a 1: arcos de vulcões e dorsais.',
+      'minerios/ouro': 'Chance de ouro, de 0 a 1: arcos de vulcões, cordilheiras de choque e escudos antigos.',
+      'minerios/zinco': 'Chance de zinco, de 0 a 1: dorsais no fundo do mar.',
+      'minerios/estanho': 'Chance de estanho, de 0 a 1: cordilheiras de choque entre continentes.',
+      'minerios/ferro': 'Chance de ferro, de 0 a 1: escudos antigos no meio dos continentes.',
+      'minerios/diamante': 'Chance de diamante, de 0 a 1: escudos antigos no meio dos continentes.',
+      'minerios/sal': 'Chance de sal, de 0 a 1: bacias rasas em clima seco.',
+      'minerios/carvao': 'Chance de carvão, de 0 a 1: bacias baixas e úmidas. Só se houve vida.',
+      'minerios/petroleo': 'Chance de petróleo, de 0 a 1: bacias e plataformas. Só se houve vida.',
+      distanciaDaCosta: 'Distância até a costa, em km: positiva em terra, negativa no mar.',
+      crosta: 'Tipo de crosta: 0 oceânica, 1 continental.',
+      idadeDoFundoDoMar: 'Idade do fundo do mar, em milhões de anos. Zero em terra.',
+      placa: 'Número da placa tectônica.',
+      'mensal/temperatura': 'Temperatura no chão, em °C, nos 12 meses e na média do ano (13 camadas).',
+      'mensal/chuva': 'Chuva do mês, em mm, nos 12 meses e na média do ano.',
+      'mensal/ventoLeste': 'Vento para o leste, em m/s, nos 12 meses e na média do ano.',
+      'mensal/ventoNorte': 'Vento para o norte, em m/s, nos 12 meses e na média do ano.',
+      'mensal/gelo': 'Gelo e neve, de 0 a 1, nos 12 meses e na média do ano.',
+      'mensal/furacao': 'Condições para furacões, de 0 a 1, nos 12 meses e na média do ano.',
+      'mensal/corrente': 'Corrente do mar na superfície, em m/s: leste e norte (2 camadas).',
+      'historia/crosta': 'Tipo de crosta neste momento: 0 oceânica, 1 continental.',
+      'historia/placa': 'Número da placa neste momento.',
+      'imagens/natural': 'O planeta como no programa, com a vegetação que o clima permite.',
+      'imagens/esteril': 'O planeta sem vida: só rocha e solo.',
+      'imagens/altitude': 'Altitude, com as cores do programa.',
+      'imagens/climas': 'Climas de Köppen-Geiger, com as cores do programa.',
+      'imagens/biomas': 'Biomas, com as cores do programa.',
+      'imagens/mapaDeAltura': 'Mapa de altura em cinza de 16 bits, do ponto mais fundo (preto) ao mais alto (branco). Os limites estão em "mapaDeAltura".',
+      'imagens/solo': 'Solo potencial, com as cores da legenda.',
+      'imagens/rocha': 'Rocha da crosta, com as cores da legenda.',
+      'imagens/produtividade': 'Produtividade da vegetação, de 0 (preto) a 3000 g/m²/ano (branco).',
+    } as Record<string, string>,
+    leiaMe: (nome: string) => `Planeta ${nome}, exportado pelo Realistic Map Creator.
+
+planeta.json: dados gerais (planeta, ar, luz, estrelas, vizinhos, marés), legendas e a descrição de cada arquivo.
+
+grade/: mapas na grade do próprio programa, um cubo projetado na esfera. É a forma mais fiel aos cálculos.
+latlon/: os mesmos mapas em latitude e longitude (equirretangular), mais fáceis de usar em outros programas.
+mensal/: temperatura, chuva, vento, gelo e furacões em cada mês.
+historia/: onde estavam os continentes e as placas em cada momento da linha do tempo.
+imagens/: imagens PNG para ver o planeta.
+
+Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, a escala e a unidade de cada um estão em "arquivos", no planeta.json: valor real = número do arquivo × escala.
+`,
   },
   biblioteca: {
     titulo: 'Galáxias salvas', vazia: 'Nenhuma galáxia salva neste navegador.',
     abrir: 'Abrir', renomear: 'Renomear', baixar: 'Baixar', excluir: 'Excluir', nome: 'Nome da galáxia', salvarNome: 'Salvar nome', cancelar: 'Cancelar', ocupada: 'Trabalhando no arquivo',
     resumo: (sistemas: number, planetas: number) => `${quantos(sistemas, 'sistema', 'sistemas')}, ${quantos(planetas, 'planeta', 'planetas').toLowerCase()}`,
     quando: (data: string) => `Alterada em ${new Date(data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`,
+    duplicar: 'Duplicar', duplicarPergunta: (nome: string) => `Duplicar ${nome}?`,
+    duplicarAviso: 'A cópia leva tudo, inclusive a história de cada planeta, e ocupa o mesmo espaço no navegador. Ela é independente: mudar uma não muda a outra.',
     excluirPergunta: (nome: string) => `Excluir ${nome}?`,
     excluirAviso: 'Todos os sistemas e planetas dela serão apagados deste navegador. Não dá para desfazer. Se quiser guardar uma cópia, baixe o arquivo antes.',
     existe: (nome: string) => `${nome} já está salva aqui`,
@@ -119,6 +239,8 @@ export const pt = {
     },
     semMotivos: 'Elementos pesados suficientes e poucas supernovas.',
     fora: 'Esse ponto fica fora da galáxia.', criarAqui: 'Continuar para a estrela', cancelar: 'Cancelar',
+    duplicar: 'Duplicar', duplicarPergunta: (nome: string) => `Duplicar ${nome}?`,
+    duplicarAviso: 'A cópia fica ao lado, à mesma distância do centro da galáxia, com as mesmas estrelas, planetas, cinturões e cometas, todos no começo da história. A história da linha do tempo não vai junto: ela é recalculada quando você pedir. Não dá para desfazer; para tirar a cópia, exclua-a.',
     abrir: 'Abrir sistema', excluir: 'Excluir', nomeDoSistema: 'Nome', estrelas: 'Estrela', planetas: 'Planetas', lugar: 'Lugar', chance: 'Vida neste lugar', imagem: (nome: string) => `Imagem de ${nome}`,
     excluirPergunta: (nome: string) => `Excluir ${nome}?`,
     excluirAviso: (planetas: number) => `A estrela${planetas ? ` e ${planetas === 1 ? 'o planeta' : `os ${planetas} planetas`} dela` : ''} serão apagados. Não dá para desfazer. Se quiser guardar uma cópia, baixe a galáxia antes.`,
@@ -133,12 +255,13 @@ export const pt = {
     sortearMovimentos: 'sortear movimentos', terra: 'desenhar terra', mar: 'apagar terra',
     sortearContinentes: 'sortear continentes', limparContinentes: 'apagar continentes',
     quantidade: 'quantidade de placas', agua: 'água do planeta', ilhas: 'ilhas vulcânicas', semente: 'semente', novo: 'novo planeta', avancar: 'avançar no tempo',
-    orbita: 'lugar na órbita', corrigir: 'corrigir a órbita', renomear: 'mudar o nome', excluir: (nome: string) => `excluir ${nome}`,
+    orbita: 'lugar na órbita', corrigir: 'corrigir a órbita', renomear: 'mudar o nome', excluir: (nome: string) => `excluir ${nome}`, duplicar: (nome: string) => `duplicar ${nome}`, forcarVida: 'forçar vida', vidaCalculada: 'voltar à vida calculada',
     desfechos: { colisao: 'colisão', queda: 'queda na estrela', fuga: 'fuga' },
     novoSatelite: 'novo satélite', tipo: 'tipo do corpo', aneis: 'anéis',
     novoCinturao: 'novo cinturão', cinturao: 'cinturão', corrigirCinturao: 'corrigir o cinturão',
     novoCometa: 'novo cometa', cometa: 'cometa', sortearCometa: 'sortear cometa',
     novaEstrela: 'nova estrela', companheira: 'estrela', excluirEstrela: 'excluir estrela', hospedeiro: 'em volta de quem gira',
+    retoques: { subir: 'subir o chão', descer: 'abaixar o chão', nivelar: 'nivelar o chão', rio: 'desenhar rio', bioma: 'forçar bioma', apagar: 'apagar edição', tudo: 'apagar as edições' },
   },
   tempo: {
     momento: 'Momento', idade: (v: number) => (v ? `${milhoes(v)} depois` : 'Começo'), curto: (v: number) => `${numero(v)} Ma`, duracao: milhoes,
@@ -174,6 +297,11 @@ export const pt = {
   },
   estrela: {
     soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado a estrelas que permitem água líquida e vida.',
+    luzLivre: 'Luz (God Mode)', temperaturaLivre: 'Temperatura (God Mode)',
+    livre: (vezes: number) => `${numero(vezes, vezes < 1 ? 3 : 2)} × a calculada`,
+    livreAjuda: 'A massa continua decidindo a vida e o envelhecimento; a luz e a temperatura mudam por cima. O raio sai das duas.',
+    voltarAoCalculado: 'Voltar ao calculado',
+    comLivre: 'Esta estrela tem luz ou temperatura mudadas no God Mode.',
     sortear: 'Sortear estrela', sol: 'Usar o Sol', criar: 'Criar estrela', seguir: 'Ir para o sistema',
     bloqueada: 'A estrela está bloqueada porque já há planetas no sistema, e mudá-la afeta todos eles.',
     desbloquear: 'Desbloquear a edição', bloquear: 'Bloquear de novo', liberada: 'Edição liberada. Cada mudança vale para todos os planetas.',
@@ -206,7 +334,7 @@ export const pt = {
       neutrons: 'O que sobra de uma estrela grande que explodiu: 12 km de raio. Brilha em raios X, sem luz que aqueça planetas.',
       buracoNegro: 'Não emite luz. De longe, puxa como qualquer astro de mesma massa; de perto, engole ou despedaça.',
     },
-    origem: 'Era uma estrela de', esfria: 'Esfria há', km: (v: number) => `${numero(v)} km`, ultimaOrbita: 'Última órbita estável', semZona: 'Nenhuma: não aquece planetas',
+    origem: 'Era uma estrela de', esfria: 'Esfria há', km: (v: number) => km(v), ultimaOrbita: 'Última órbita estável', semZona: 'Nenhuma: não aquece planetas',
     outras: 'Outras estrelas', adicionar: 'Adicionar estrela',
     outrasAjuda: 'Até três estrelas, todas com a mesma idade. A segunda gira em volta da primeira; a terceira, em volta do par.',
     nomeDaEstrela: (letra: string) => `Estrela ${letra}`,
@@ -252,7 +380,7 @@ export const pt = {
     criarSatelite: 'Criar satélite',
     modelos: { rochoso: 'Usar a Terra', gasoso: 'Usar Júpiter', anao: 'Usar Plutão', lua: 'Usar a Lua' },
     gelo: 'Gelo', parteDeGelo: (v: number) => `${numero(v * 100)}% da massa`,
-    distanciaDoPlaneta: 'Distância do planeta', kmERaios: (km: number, raios: number) => `${curto(km)} km, ${curto(raios)} raios`,
+    distanciaDoPlaneta: 'Distância do planeta', kmERaios: (v: number, raios: number) => `${km(v, curto)}, ${curto(raios)} raios`,
     soEarthlike: 'Só earthlike', soEarthlikeAjuda: 'Limita os controles e o dado, e ajusta o CO₂ sozinho para o clima ficar ameno.',
     sortear: 'Sortear planeta', terra: 'Usar a Terra', criar: 'Criar planeta', seguir: 'Ir para as placas',
     tamanho: 'Tamanho', massa: 'Massa', massas: (v: number) => `${curto(v)} × a Terra`, ferro: 'Núcleo de ferro', parte: (v: number) => `${numero(v * 100)}% da massa`,
@@ -272,6 +400,11 @@ export const pt = {
     acharCo2: 'Ajustar o CO₂ para clima ameno', ajustando: 'Procurando o CO₂',
     semEstimativa: 'Não foi possível calcular a temperatura.',
     vida: 'Água líquida e vida', niveisDaVida: { bom: 'Earthlike', aviso: 'Earthlike, com avisos', grave: 'Não é earthlike' },
+    vidaForcada: 'Earthlike, forçado no God Mode',
+    forcarVida: 'Considerar earthlike (God Mode)',
+    forcarVidaAjuda: 'O planeta passa a ser tratado como tendo água líquida e vida, na galáxia, no sistema e na exportação, mesmo que o cálculo diga que não. O clima e os biomas continuam os calculados; os motivos abaixo continuam aparecendo.',
+    comVidaForcada: 'Este planeta foi marcado como earthlike no God Mode, contra o cálculo.',
+    voltarAVidaCalculada: 'Voltar ao calculado',
     humanos: 'Pessoas', niveisHumanos: { bom: 'Vivem sem proteção', aviso: 'Só com equipamento', grave: 'Impossível' },
     incerto: 'Resultado incerto', incertoAjuda: 'Longe das condições da Terra, o clima calculado é só uma ideia geral. Motivo:',
     incertezas: {
@@ -279,12 +412,12 @@ export const pt = {
       metano: 'metano', faceTravada: 'face fixa', orbita: 'órbita alongada',
     },
     dados: 'Dados calculados', estimada: 'Temperatura média, estimada', media: 'Temperatura média', calculando: 'calculando', graus,
-    frioECalor: 'Lugar mais frio e mais quente', dois: (a: number, b: number) => `${numero(a)} °C e ${b >= 96.95 ? '97 °C ou mais' : `${numero(b)} °C`}`,
-    raio: 'Raio', km: (v: number) => `${numero(v)} km`, gravidade: 'Gravidade', g: (v: number) => `${numero(v, 2)} g`,
+    frioECalor: 'Lugar mais frio e mais quente', dois: (a: number, b: number) => `${graus(Math.round(a))} e ${graus(Math.round(b))}`,
+    raio: 'Raio', km: (v: number) => km(v), gravidade: 'Gravidade', g: (v: number) => `${numero(v, 2)} g`,
     luz: 'Luz recebida', ano: 'Ano', agua: 'Água', estados: { liquida: 'Líquida', gelo: 'Congelada', vapor: 'Vapor' },
     travar: 'Tempo para travar a face', campo: 'Campo magnético', campos: { nenhum: 'Nenhum', fraco: 'Fraco', forte: 'Forte' },
     densidade: 'Densidade', gcm3: (v: number) => `${numero(v * 5.514, 2)} g/cm³`,
-    equilibrio: 'Temperatura sem efeito estufa', kelvin: (k: number) => `${numero(k)} K (${numero(k - 273.15)} °C)`,
+    equilibrio: 'Temperatura sem efeito estufa', kelvin: (k: number) => `${numero(k)} K (${graus(Math.round(k - 273.15))})`,
     aparencia: 'Nuvens', classes: {
       gelo: 'Azul, de metano, como Urano e Netuno', amonia: 'Faixas de amônia, como Júpiter e Saturno', agua: 'Nuvens brancas de água',
       limpo: 'Sem nuvens, azul pelo céu limpo', escuro: 'Escuro, sem nuvens, absorve quase toda a luz', silicato: 'Nuvens de silicato, quentes e brilhantes',
@@ -292,7 +425,7 @@ export const pt = {
     faixas: 'Faixas de nuvens', quantasFaixas: (n: number) => `cerca de ${numero(Math.max(1, Math.round(n)))}`,
     vento: 'Vento típico', ms: (v: number) => `${curto(v)} m/s`,
     forma: 'Forma', formas: { redondo: 'Redonda: a gravidade já a moldou', irregular: 'Irregular: pequeno demais para ficar redondo' },
-    aEstrela: 'a estrela', mares: 'Maré em mar aberto', metros: (v: number) => (v < 0.01 ? 'quase nenhuma' : `até ${numero(v, v < 1 ? 2 : 1)} m`),
+    aEstrela: 'a estrela', mares: 'Maré em mar aberto', metros: (v: number) => (v < 0.01 ? 'quase nenhuma' : `até ${metros(v, v < 1 ? 2 : 1)}`),
     partesDaMare: (partes: readonly { nome: string; altura: number }[]) =>
       partes.filter((p) => p.altura >= 0.005).map((p) => `${p.nome}: ${numero(p.altura, p.altura < 1 ? 2 : 1)} m`).join('; '),
     maresAjuda: 'Somando todas as fontes, como na lua cheia e na nova. Perto da costa pode ser bem maior. Uma fonte em que o planeta travou a face só puxa quando a órbita é alongada.',
@@ -305,7 +438,7 @@ export const pt = {
       retemGas: 'Com mais de 2 massas da Terra, muitos planetas guardam uma capa espessa de gás.',
       quente: 'Perto demais da estrela: a água se perde para o espaço.', frio: 'Longe demais da estrela, mesmo com muito CO₂.',
       bordaQuente: 'No limite quente da zona habitável.', bordaFria: 'No limite frio da zona habitável.',
-      ferve: 'O calor transforma os mares em vapor.', congela: 'Nenhum lugar passa de 0 °C na média do ano.',
+      ferve: 'O calor transforma os mares em vapor.', get congela() { return `Nenhum lugar passa de ${graus(0)} na média do ano.`; },
       semAr: 'Ar rarefeito demais para água líquida.', perdeAr: 'A estrela arranca o ar deste planeta com o tempo.',
       raiosX: 'A juventude da estrela pode ter arrancado boa parte do ar.',
       faceTravada: 'Uma face fica sempre no claro e a outra, no escuro. A vida ficaria mais na parte iluminada.',
@@ -339,6 +472,9 @@ export const pt = {
     distancia: 'Distância', ano: 'Ano', temperatura: 'Temperatura estimada', vida: 'Vida',
     excluirPergunta: (nome: string) => `Excluir ${nome}?`,
     excluirAviso: 'Sai do sistema com tudo o que foi desenhado e calculado. Desfazer o traz de volta enquanto esta página estiver aberta.',
+    duplicar: 'Duplicar', duplicarPergunta: (nome: string) => `Duplicar ${nome}?`,
+    duplicarAviso: 'A cópia leva os dados, o desenho das placas e dos continentes e as edições do começo, numa órbita livre. A história da linha do tempo não vai junto: ela é recalculada quando você pedir. Desfazer tira a cópia.',
+    duplicarSemSatelites: 'Os satélites não vão junto.',
     excluirComSatelites: (n: number) => `${n === 1 ? 'O satélite dele também sai' : `Os ${n} satélites dele também saem`}.`,
     orbitas: 'Órbitas', pausar: 'Pausar', andar: 'Continuar', velocidade: 'Velocidade',
     porSegundo: (dias: number) => `${periodo(dias / 365.25)} por segundo`,
@@ -374,7 +510,7 @@ export const pt = {
       corrigir: 'Encolher para a parte livre',
     },
     cometa: {
-      periastro: 'Mais perto da estrela', afastamento: 'Mais longe da estrela', raio: 'Raio do núcleo', km: (v: number) => `${curto(v)} km`,
+      periastro: 'Mais perto da estrela', afastamento: 'Mais longe da estrela', raio: 'Raio do núcleo', km: (v: number) => km(v, curto),
       plano: 'Inclinação', graus: (v: number) => `${numero(v)}°`, planoAjuda: 'Acima de 90°, gira ao contrário dos planetas, como o Halley.',
       volta: 'Volta', cauda: 'Cauda', caudaDesde: (ua: number) => `a menos de ${curto(ua)} UA da estrela`, semCauda: 'nunca: não chega perto o bastante da estrela',
       sortear: 'Sortear cometa', ajuda: 'A cauda aparece quando o gelo evapora, perto da estrela, e aponta para longe dela.',
@@ -430,7 +566,7 @@ export const pt = {
   },
   continentes: {
     ferramentas: 'Ferramenta', terra: 'Terra', mar: 'Mar', girar: 'Girar',
-    tamanho: 'Tamanho do pincel', km: (v: number) => `${numero(v)} km`,
+    tamanho: 'Tamanho do pincel', km: (v: number) => km(v),
     sortear: 'Sortear terras', limpar: 'Apagar tudo',
     agua: 'Água do planeta', oceanos: (v: number) => `${numero(v, 2)} × a da Terra`,
     marDesenhado: 'Mar no desenho',
@@ -456,7 +592,7 @@ export const pt = {
     mostrarPlacas: 'Limites das placas', setas: 'Movimento das placas', iluminar: 'Iluminar tudo',
     resumo: 'Resultado', mar: 'Mar', oceanos: 'Água necessária', maisAlto: 'Ponto mais alto', maisFundo: 'Ponto mais fundo',
     alturaMedia: 'Altura média da terra', profundidadeMedia: 'Profundidade média do mar', lagos: 'Lagos, na terra',
-    metros: (v: number) => `${numero(v)} m`,
+    metros: (v: number) => metros(v),
   },
   clima: {
     falta: 'Gere o planeta na etapa Relevo para ver o clima.', calculando: 'O clima aparece quando o cálculo terminar.',
@@ -469,7 +605,7 @@ export const pt = {
     explicacao: {
       natural: 'A neve e o gelo do mar mudam com o mês.',
       altitude: 'Sem neve nem vegetação, para ler o relevo.',
-      temperatura: 'Na superfície, com o efeito da altitude. O tom mais claro marca 0 °C.',
+      get temperatura() { return `Na superfície, com o efeito da altitude. O tom mais claro marca ${graus(0)}.`; },
       chuva: 'Inclui a neve, em milímetros de água por mês.',
       ventos: 'Ventos da superfície. A linha engrossa na direção em que o ar vai.',
       correntes: 'Correntes da superfície, na média do ano. A linha engrossa na direção em que a água vai.',
@@ -479,7 +615,7 @@ export const pt = {
     },
     vida: 'Vegetação que o clima permite', mes: 'Mês', media: 'Média do ano', passar: 'Passar os meses', parar: 'Parar',
     meses: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
-    graus, mm: (v: number) => `${numero(v)} mm`, porcento: (v: number) => (v < 0.01 ? '< 1%' : porcento(v)),
+    graus, grausCurtos, mm, chuvaCurta, get unidadeDaChuva() { return imperial() ? 'pol' : 'mm'; }, get unidadeDaTemperatura() { return imperial() ? '°F' : '°C'; }, porcento: (v: number) => (v < 0.01 ? '< 1%' : porcento(v)),
     quente: 'Vai para os polos (água mais quente)', fria: 'Vai para o equador (água mais fria)',
     legenda: 'Parte da terra', semTerra: 'Este planeta não tem terra.', semFuracoes: 'Nenhuma região com condições para furacões neste mês.',
     resumo: 'Planeta', temperatura: 'Temperatura média', chuva: 'Chuva por ano', maxima: 'Mês mais quente, em um lugar', minima: 'Mês mais frio, em um lugar',
@@ -487,7 +623,7 @@ export const pt = {
     travada: 'A mesma face fica sempre voltada para a estrela, a pino em 0° N, 0° L. Não há dias nem estações.',
     mesDoAno: (dias: string) => `Um mês aqui é 1/12 do ano do planeta: ${dias}.`,
     vapor: 'Quente demais para mares: a água virou vapor, e o fundo do mar ficou seco.',
-    gelo: 'Na média do ano, nenhum lugar passa de 0 °C: os mares ficam congelados.',
+    get gelo() { return `Na média do ano, nenhum lugar passa de ${graus(0)}: os mares ficam congelados.`; },
     incerto: 'Resultado incerto',
     mar: 'Mar', altitude: 'Altitude', profundidade: 'Profundidade', mediaDoLugar: 'Temperatura média', chuvaDoLugar: 'Chuva por ano',
     coordenadas: (lat: number, lon: number) =>

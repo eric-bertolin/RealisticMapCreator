@@ -16,7 +16,7 @@ import {
   avaliarCinturao, avaliarCometa, avisoDasEstrelas, cinturaoLivre, lugarDoCinturao, sortearCometa, type AvisoDePequeno, type Cinturao, type Cometa,
 } from '../nucleo/pequenos';
 import { criarSorteio } from '../nucleo/sorteio';
-import { envelhecidos, escolhasIniciais, mudarEscolhas, novaSemente, trocarEstrela, ultimoMomento, type Escolhas } from './planeta';
+import { copiaDoComeco, envelhecidos, escolhasIniciais, mudarEscolhas, novaSemente, trocarEstrela, ultimoMomento, type Escolhas } from './planeta';
 
 export interface Sistema {
   readonly id: string;
@@ -192,6 +192,19 @@ export function comPlanetaNovo(s: Sistema, nome: string): { sistema: Sistema; id
   // Longe do lugar que o próximo ocuparia, para os planetas não ficarem em fila.
   const orbita = { ...novo.orbita, posicao: (s.planetas.length * 137) % 360 };
   return { sistema: trocarPlaneta(sistema, { ...novo, orbita, corpo: { ...novo.corpo, distancia } }), id: novo.id };
+}
+
+/**
+ * Cópia de um planeta ou satélite, no começo da história, numa órbita sem problemas. Os satélites de um planeta
+ * não vão junto.
+ */
+export function comCopia(s: Sistema, original: Escolhas, nome: string): { sistema: Sistema; id: string } {
+  const base = copiaDoComeco(original, nome), orbita = { ...base.orbita, posicao: (base.orbita.posicao + 180) % 360 };
+  const novo: Escolhas = { ...base, orbita }, sistema = { ...s, planetas: [...s.planetas, novo] };
+  const distancia = novo.centro
+    ? distanciaCorrigidaDoSatelite(sistema, astrosDosSatelites(sistema, novo.centro.id, novo), novo.id, novo.centro.id)
+    : distanciaCorrigida(sistema, astrosDe(sistema, novo), novo.id);
+  return { sistema: trocarPlaneta(sistema, distancia === null ? novo : { ...novo, corpo: { ...novo.corpo, distancia } }), id: novo.id };
 }
 
 const arredondar = (t: Trajeto): Pick<Trajeto, 'distancia' | 'excentricidade'> & { orbita: Orbita } => {

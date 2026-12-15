@@ -212,6 +212,45 @@ test('gera o planeta dentro das metas', async ({ page }, info) => {
   expect(comClima).toBeGreaterThanOrEqual(meta);
 });
 
+test('exporta o planeta com os mapas, o histórico e as imagens', async ({ page }, info) => {
+  await ateAsPlacas(page);
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await exato(page, 'Ajustes').click();
+  // `LARGURA=1024 npx playwright test -g exporta` mede outro tamanho; sem nada, o maior.
+  await page.getByLabel('Largura dos mapas em latitude e longitude').selectOption(process.env.LARGURA ?? '2048');
+  await page.evaluate(() => {
+    const w = window as unknown as { pior: number };
+    w.pior = 0;
+    let antes = performance.now();
+    setInterval(() => { const t = performance.now(); w.pior = Math.max(w.pior, t - antes); antes = t; }, 5);
+  });
+  const inicio = Date.now(), espera = page.waitForEvent('download', { timeout: 120_000 });
+  await exato(page, 'Exportar planeta').click();
+  const baixado = await espera, segundos = (Date.now() - inicio) / 1000;
+  const trava = await page.evaluate(() => (window as unknown as { pior: number }).pior);
+  expect(baixado.suggestedFilename()).toMatch(/\.zip$/);
+  const caminho = info.outputPath('planeta.zip');
+  await baixado.saveAs(caminho);
+  const { readFileSync } = await import('node:fs'), { unzipSync, strFromU8 } = await import('fflate');
+  const arquivos = unzipSync(new Uint8Array(readFileSync(caminho)));
+  const json = JSON.parse(strFromU8(arquivos['planeta.json']!)) as { arquivos: { caminho: string }[]; planeta: { raioKm: number }; estrelas: unknown[] };
+  for (const a of json.arquivos) expect(arquivos[a.caminho], a.caminho).toBeDefined();
+  expect(json.planeta.raioKm).toBe(6371);
+  expect(json.estrelas.length).toBe(1);
+  for (const nome of ['grade/altura.bin', 'latlon/solo.bin', 'grade/mensal/temperatura.bin', 'imagens/natural.png', 'imagens/mapaDeAltura.png', 'LEIA-ME.txt'])
+    expect(arquivos[nome], nome).toBeDefined();
+  // A imagem natural tem mar e terra: não é de uma cor só.
+  const natural = arquivos['imagens/natural.png']!;
+  const tamanho = readFileSync(caminho).byteLength / 1e6;
+  console.log(JSON.stringify({ exportacao: segundos, trava: Math.round(trava), mb: Number(tamanho.toFixed(1)), arquivos: Object.keys(arquivos).length, natural: natural.byteLength }));
+  expect(natural.byteLength).toBeGreaterThan(50_000);
+  expect(segundos).toBeLessThan(30);
+  // As imagens saem da placa de vídeo em faixas, uma por quadro; a montagem do arquivo roda fora da tela.
+  expect(trava).toBeLessThan(200);
+});
+
 test('salva sozinho, reabre igual e cria outro planeta sem mexer no primeiro', async ({ page }) => {
   await ateAsPlacas(page);
   await sortearTudo(page);
@@ -409,6 +448,107 @@ test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ p
   await botao(page, 'Voltar ao começo').click();
   await refeito(page);
   expect(await page.locator('[data-resumo]').innerText()).toBe(comeco);
+});
+
+const retocado = (page: Page) => page.locator('[data-retoques]').getAttribute('data-retoques');
+const ferramenta = (page: Page, nome: string) => page.getByRole('radio', { name: nome, exact: true }).check({ force: true });
+
+test('God Mode: solta os limites e edita montanhas, rios e biomas no globo e no mapa', async ({ page }, info) => {
+  test.setTimeout(300_000);
+  await ateAsPlacas(page);
+  // Sem God Mode, não há edição, e a massa para no limite físico.
+  await expect(aba(page, 'Editar')).toHaveCount(0);
+  await aba(page, 'Planeta').click();
+  await levar(page, 'massa', 1000);
+  await expect(page.locator('label[for="massa"] output')).toHaveText('8 × a Terra');
+  await exato(page, 'Ajustes').click();
+  await page.getByLabel('Ativar o God Mode').check();
+  await exato(page, 'Fechar').click();
+  await levar(page, 'massa', 1000);
+  await expect(page.locator('label[for="massa"] output')).toHaveText('20 × a Terra');
+  await exato(page, 'Usar a Terra').click();
+
+  await aba(page, 'Placas').click();
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  const calculado = await page.locator('[data-resumo]').innerText();
+  await aba(page, 'Editar').click();
+  expect(await retocado(page)).toBe('000');
+
+  // Montanha no globo: o planeta é refeito com ela.
+  await page.locator('#tamanho-do-pincel').fill('3000');
+  await page.locator('#forca').fill('5000');
+  await arrastar(page, circulo(60));
+  await refeito(page);
+  // A medida fica num quadro fechado: o texto é lido sem aparecer.
+  const tempo = Number((await medida(page, 'completo').textContent())!.replace(' s', '').replace(',', '.'));
+  const montanha = await page.locator('[data-resumo]').innerText();
+  expect(montanha).not.toBe(calculado);
+  await aba(page, 'Editar').click();
+  expect(await retocado(page)).toBe('100');
+  await page.screenshot({ path: info.outputPath('deus-montanha.png') });
+
+  // Bioma forçado e rio desenhado.
+  await ferramenta(page, 'Bioma');
+  await page.getByRole('combobox', { name: 'Bioma' }).selectOption({ label: 'Deserto quente' });
+  await arrastar(page, circulo(40));
+  await refeito(page);
+  // Só o bioma mudou: o relevo e o clima ficam, e só a superfície é refeita.
+  const soBioma = Number((await medida(page, 'completo').textContent())!.replace(' s', '').replace(',', '.'));
+  expect(await page.locator('[data-resumo]').innerText()).toBe(montanha);
+  await aba(page, 'Editar').click();
+  expect(await retocado(page)).toBe('110');
+  await ferramenta(page, 'Rio');
+  await arrastar(page, [[-180, -60], [-90, -30], [0, 0], [90, 30], [180, 60]]);
+  await refeito(page);
+  await aba(page, 'Editar').click();
+  expect(await retocado(page)).toBe('111');
+  await page.screenshot({ path: info.outputPath('deus-rio-e-bioma.png') });
+
+  // No mapa plano, o pincel também edita.
+  await botao(page, 'Ver mapa plano').click();
+  await ferramenta(page, 'Descer');
+  await arrastar(page, [[-300, 100], [-200, 100]]);
+  await refeito(page);
+  const final = await page.locator('[data-resumo]').innerText();
+  expect(final).not.toBe(montanha);
+  await aba(page, 'Clima').click();
+  await page.getByRole('radio', { name: 'Biomas', exact: true }).check({ force: true });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('deus-mapa-biomas.png') });
+  await botao(page, 'Ver globo').click();
+
+  // Desfazer tira a última edição e refaz o planeta; Refazer a traz de volta.
+  await botao(page, 'Desfazer').click();
+  await refeito(page);
+  expect(await page.locator('[data-resumo]').innerText()).not.toBe(final);
+  await botao(page, 'Refazer').click();
+  await refeito(page);
+  expect(await page.locator('[data-resumo]').innerText()).toBe(final);
+
+  // Fechar e abrir: as edições voltam iguais.
+  await page.waitForTimeout(600);
+  await salvo(page);
+  await reabrir(page);
+  await abrirPlaneta(page);
+  await refeito(page);
+  expect(await page.locator('[data-resumo]').innerText()).toBe(final);
+  await aba(page, 'Editar').click();
+  expect(await retocado(page)).toBe('111');
+
+  // Mudar os continentes por baixo pergunta se as edições ficam.
+  await aba(page, 'Continentes').click();
+  await arrastar(page, [[-150, 0], [150, 0]]);
+  await expect(page.getByRole('dialog')).toContainText('Manter as edições do God Mode?');
+  await botao(page, 'Apagar as edições').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await aba(page, 'Relevo').click();
+  await expect(page.locator('[data-aviso="mudou"]')).toBeVisible();
+  console.log(JSON.stringify({ refazerComEdicao: tempo, soBioma }));
+  expect(tempo).toBeGreaterThan(0);
+  expect(soBioma).toBeLessThan(3);
+  expect(tempo).toBeLessThan(15);
 });
 
 test('cancelar o avanço guarda o que já foi feito, e a crosta única só envelhece', async ({ page }) => {
@@ -951,6 +1091,84 @@ test.describe('galáxia e tela inicial', () => {
     console.log(JSON.stringify({ quadrosNoInicio, quadrosNaGalaxia, travadaNaForma: trava, reabrirSistema: abrir }));
     expect(quadrosNoInicio).toBeGreaterThanOrEqual(30);
     expect(trava).toBeLessThan(400); // medição; a meta de 0,1 s vale para a tela principal parada
+  });
+
+  test('galáxia: duplica planeta, sistema e galáxia, força vida no God Mode e guarda as preferências', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await novaGalaxia(page);
+    await novoSistema(page);
+    await novoPlaneta(page);
+    // Um planeta quente demais, que o God Mode vai chamar de earthlike.
+    await levar(page, 'distancia', 368);
+    await levar(page, 'co2', 1000);
+    await expect.poll(() => nivel(page, 'vida')).toBe('grave');
+    await botao(page, 'Criar planeta').click();
+    await expect(page.getByText('Considerar earthlike (God Mode)')).toHaveCount(0);
+    await exato(page, 'Ajustes').click();
+    await page.getByText('Ativar o God Mode').click();
+    await exato(page, 'Fechar').click();
+    await aba(page, 'Planeta').click();
+    await page.getByText('Considerar earthlike (God Mode)').click();
+    await expect.poll(() => nivel(page, 'vida')).toBe('bom');
+    await expect(page.locator('[data-parecer="vida"]')).toContainText('forçado no God Mode');
+
+    // Duplicar o planeta: entra no sistema numa órbita sem problemas; Desfazer tira a cópia.
+    await exato(page, 'Ver sistema').click();
+    await naLista(page, 'Planeta 1').click();
+    await exato(page, 'Duplicar').click();
+    await expect(page.getByRole('dialog')).toContainText('A história da linha do tempo não vai junto');
+    await page.getByRole('dialog').getByRole('button', { name: 'Duplicar' }).click();
+    await expect.poll(() => planetas(page)).toBe(2);
+    await expect(page.locator('[data-escolhido="Planeta 1 (cópia)"]')).toBeVisible();
+    await expect(page.locator('[data-problema]')).toHaveCount(0);
+    await botao(page, 'Desfazer').click();
+    await expect.poll(() => planetas(page)).toBe(1);
+    await botao(page, 'Refazer').click();
+    await expect.poll(() => planetas(page)).toBe(2);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: info.outputPath('duplicar-planeta.png') });
+
+    // Duplicar o sistema: a cópia fica ao lado, com os dois planetas, e a vida forçada vai junto.
+    await exato(page, 'Ver galáxia').click();
+    await exato(page, 'Duplicar').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Duplicar' }).click();
+    await expect.poll(() => sistemas(page)).toBe(2);
+    await expect(page.locator('[data-resumo-do-sistema="Sistema 1 (cópia)"]')).toBeVisible();
+    await expect(page.locator('[data-planetas-do-sistema="2"]')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: info.outputPath('duplicar-sistema.png') });
+    await exato(page, 'Abrir sistema').click();
+    await abrirPlaneta(page, 'Planeta 1 (cópia)');
+    await aba(page, 'Planeta').click();
+    await expect.poll(() => nivel(page, 'vida')).toBe('bom');
+    await expect(page.locator('[data-parecer="vida"]')).toContainText('forçado no God Mode');
+
+    // Duplicar a galáxia na tela inicial.
+    await salvo(page);
+    await exato(page, 'Ver galáxia').click();
+    await exato(page, 'Tela inicial').click();
+    await exato(page, 'Carregar').click();
+    await expect.poll(() => galaxias(page)).toBe(1);
+    await exato(page, 'Duplicar').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Duplicar' }).click();
+    await expect.poll(() => galaxias(page)).toBe(2);
+    await expect(page.locator('[data-galaxias] h2', { hasText: '(cópia)' })).toBeVisible();
+
+    // Preferências: unidades americanas e qualidade baixa, guardadas no navegador.
+    await exato(page, 'Voltar').click();
+    await exato(page, 'Ajustes').click();
+    await page.getByLabel('Unidades').selectOption('imperial');
+    await page.getByLabel('Qualidade do visual').selectOption('baixa');
+    await page.getByLabel('Órbitas ao abrir um sistema').selectOption('parada');
+    await page.screenshot({ path: info.outputPath('ajustes.png') });
+    await exato(page, 'Fechar').click();
+    await reabrir(page, 'Sistema 1 (cópia)');
+    await expect(exato(page, 'Continuar')).toBeVisible(); // órbitas paradas
+    await naLista(page, 'Planeta 1 (cópia)').click();
+    await expect(page.locator('[data-escolhido="Planeta 1 (cópia)"]')).toContainText('°F');
+    const nitidez = await page.evaluate(() => { const c = document.querySelector('canvas')!; return c.width / c.clientWidth; });
+    expect(nitidez).toBeCloseTo(0.75, 2);
+    await page.screenshot({ path: info.outputPath('qualidade-baixa.png') });
   });
 
   test('galáxia: baixa, carrega, resolve o conflito, renomeia, exclui e recusa arquivo inválido', async ({ page }) => {

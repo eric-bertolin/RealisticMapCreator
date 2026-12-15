@@ -14,6 +14,7 @@ import { calcularMundo, condicoesDe, mudarGas, TERRA_DE_HOJE, type Centro, type 
 import { PLANETA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { ORBITA_PLANA, type Orbita } from '../nucleo/orbitas';
 import type { Giro, Placas } from '../nucleo/placas';
+import { vazio, type Retoques } from '../nucleo/retoques';
 
 /** O que o usuário desenha, em um momento. */
 export interface Mapas {
@@ -61,6 +62,10 @@ export interface Escolhas extends Mapas {
   readonly fotos: readonly Instante[];
   /** Até onde a história ia antes de o usuário mudar o passado. */
   readonly refazerAte: number | null;
+  /** Edições do God Mode, no máximo uma por momento. Não andam com o tempo: cada momento tem as suas. */
+  readonly retoques: readonly Retoques[];
+  /** No God Mode, o usuário diz que há água líquida e vida, contra o cálculo. Não muda o clima nem a história. */
+  readonly vidaForcada: boolean;
   /** Planeta salvo que ainda não foi aberto: os mapas e as fotos acima estão vazios, e o que vale é isto. */
   readonly fechado?: Planeta;
 }
@@ -72,7 +77,7 @@ export const novaSemente = (): string => crypto.getRandomValues(new Uint32Array(
 export const escolhasIniciais = (estrela: Estrela = SOL, nome = '', em: Hospedeiro = 'A'): Escolhas => ({
   id: crypto.randomUUID(), nome, estrela, corpo: corpoPara(estrela, em === 'A' ? TERRA_DE_HOJE : { ...TERRA_DE_HOJE, em }), orbita: ORBITA_PLANA, centro: null, aneis: null, corpoCriado: false,
   semente: novaSemente(), crostaUnica: false, quantidadeDePlacas: 12, placas: null, giros: [],
-  continentes: null, agua: 1, ilhas: true, momento: 0, inicio: null, fotos: [], refazerAte: null,
+  continentes: null, agua: 1, ilhas: true, momento: 0, inicio: null, fotos: [], refazerAte: null, retoques: [], vidaForcada: false,
 });
 
 const ZONA_DO_SOL = calcularEstrela(SOL).zona.interna;
@@ -90,6 +95,13 @@ export const trocarEstrela = (e: Escolhas, estrela: Estrela): Partial<Escolhas> 
 
 export const instanteDe = (e: Escolhas): Instante | null => e.fotos.find((f) => f.momentoMa === e.momento) ?? null;
 export const ultimoMomento = (e: Escolhas): number => e.fotos.at(-1)?.momentoMa ?? 0;
+/** Edições do God Mode no momento da tela. */
+export const retoquesDe = (e: Pick<Escolhas, 'retoques' | 'momento'>): Retoques | null => e.retoques.find((r) => r.momentoMa === e.momento) ?? null;
+/** Troca as edições do momento da tela. Sem nenhuma edição, o momento sai da lista. */
+export const trocarRetoques = (e: Escolhas, r: Omit<Retoques, 'momentoMa'>): Pick<Escolhas, 'retoques'> => ({
+  retoques: [...e.retoques.filter((q) => q.momentoMa !== e.momento), ...(vazio(r) ? [] : [{ ...r, momentoMa: e.momento }])]
+    .sort((a, b) => a.momentoMa - b.momentoMa),
+});
 export const mapasDe = ({ placas, giros, continentes }: Mapas): Mapas => ({ placas, giros, continentes });
 export const mapasDoInicio = (e: Escolhas): Mapas => e.inicio ?? mapasDe(e);
 
@@ -114,15 +126,23 @@ export function mudarEscolhas(e: Escolhas, mudancas: Partial<Escolhas>): { novas
   const ultimo = ultimoMomento(e);
   const mudou = (nomes: readonly (keyof Escolhas)[]) => nomes.some((nome) =>
     nome in mudancas && mudancas[nome] !== e[nome] && (nome in SO_TEXTO ? JSON.stringify(mudancas[nome]) !== JSON.stringify(e[nome]) : true));
+  // As edições do God Mode de um momento que deixa de existir vão junto com ele.
   if (ultimo && mudou(DO_COMECO))
-    return { novas: { ...e, ...mapasDoInicio(e), momento: 0, inicio: null, fotos: [], refazerAte: ultimo, ...mudancas }, perde: 'tudo' };
+    return { novas: { ...e, ...mapasDoInicio(e), momento: 0, inicio: null, fotos: [], refazerAte: ultimo, retoques: e.retoques.filter((r) => !r.momentoMa), ...mudancas }, perde: 'tudo' };
   if (!ultimo || !mudou(DO_MOMENTO)) return { novas: { ...e, ...mudancas }, perde: 'nada' };
   const perde = ultimo > e.momento, novas: Escolhas = { ...e, ...mudancas }, { continentes } = novas;
   const fotos = e.fotos.filter((f) => f.momentoMa <= e.momento);
   if (e.momento && continentes) fotos[fotos.length - 1] = { ...fotos.at(-1)!, edicao: { ...mapasDe(novas), continentes } };
-  return { novas: { ...novas, fotos, refazerAte: perde ? ultimo : e.refazerAte }, perde: perde ? 'depois' : 'nada' };
+  const retoques = novas.retoques.filter((r) => r.momentoMa <= e.momento);
+  return { novas: { ...novas, fotos, retoques, refazerAte: perde ? ultimo : e.refazerAte }, perde: perde ? 'depois' : 'nada' };
 }
 const SO_TEXTO = { estrela: 1, corpo: 1, centro: 1 };
+
+/** Cópia com outro nome, no começo da história: leva os dados, o desenho e as edições do começo, e a história é refeita quando pedida. */
+export const copiaDoComeco = (e: Escolhas, nome: string): Escolhas => ({
+  ...e, ...mapasDoInicio(e), id: crypto.randomUUID(), nome, momento: 0, inicio: null, fotos: [], refazerAte: null,
+  retoques: e.retoques.filter((r) => !r.momentoMa),
+});
 
 export function condicoesDasEscolhas(e: Escolhas): CondicoesDoPlaneta {
   const { estrela, corpo } = envelhecidos(e), dados = calcularEstrela(estrela);
@@ -146,7 +166,7 @@ export function paraDesenho(e: Escolhas): Desenho | null {
 
 /** As duas escolhas dão o mesmo planeta? A quantidade de água não muda a forma, só gera aviso. */
 export function mesmoRelevo(a: Escolhas, b: Escolhas): boolean {
-  return a.momento === b.momento && instanteDe(a)?.estado === instanteDe(b)?.estado && envelhecidos(a).restante === envelhecidos(b).restante
+  return a.momento === b.momento && instanteDe(a)?.estado === instanteDe(b)?.estado && retoquesDe(a) === retoquesDe(b) && envelhecidos(a).restante === envelhecidos(b).restante
     && a.semente === b.semente && a.crostaUnica === b.crostaUnica && a.continentes === b.continentes
     && a.ilhas === b.ilhas && (a.crostaUnica || (a.placas === b.placas && a.giros === b.giros)) && mesmasCondicoes(a, b);
 }

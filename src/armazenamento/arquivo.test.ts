@@ -26,6 +26,11 @@ function exemplo() {
           placa: adicionarBloco(blocos, new Uint8Array(96).fill(momentoMa)),
         },
       })),
+      retoques: [{
+        momentoMa: 10, altura: adicionarBloco(blocos, Int16Array.from({ length: 96 }, (_, i) => i - 40)), bioma: adicionarBloco(blocos, new Uint8Array(96).fill(3)),
+        rios: [adicionarBloco(blocos, Float32Array.of(1, 0, 0, 0.9, 0.1, 0, 0.8, 0.2, 0))],
+      }],
+      vidaForcada: true,
     }],
   });
   return { save, blocos };
@@ -45,14 +50,15 @@ describe('arquivo do save', () => {
   it('deixa de fora blocos que ninguém cita', () => {
     const { save, blocos } = exemplo();
     adicionarBloco(blocos, new Float32Array(1000));
-    expect(deArquivo(paraArquivo(save, blocos)).blocos.size).toBe(6);
+    expect(deArquivo(paraArquivo(save, blocos)).blocos.size).toBe(9);
   });
 
   it('abre um save da versão 1, que não tinha desenho', () => {
     const { save, blocos } = exemplo();
-    const antigo = structuredClone(save) as { versaoDoFormato: number; sistemas: { planetas: { desenho?: unknown }[] }[] };
+    const antigo = structuredClone(save) as { versaoDoFormato: number; sistemas: { planetas: { desenho?: unknown; retoques?: unknown }[] }[] };
     antigo.versaoDoFormato = 1;
     delete antigo.sistemas[0]!.planetas[0]!.desenho;
+    delete antigo.sistemas[0]!.planetas[0]!.retoques;
     const aberto = deArquivo(paraArquivo(antigo as never, blocos));
     expect(aberto.save.versaoDoFormato).toBe(VERSAO_DO_FORMATO);
     expect(aberto.save.sistemas[0]!.planetas[0]!.desenho).toBeNull();
@@ -126,6 +132,22 @@ describe('arquivo do save', () => {
     const { save, blocos } = exemplo(), antes = structuredClone(save);
     save.versaoDoFormato = 7;
     for (const s of save.sistemas) { delete (s as Partial<typeof s>).cinturoes; delete (s as Partial<typeof s>).cometas; }
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO });
+  });
+
+  it('abre um save da versão 9, que não tinha edições do God Mode', () => {
+    const { save, blocos } = exemplo(), antes = structuredClone(save);
+    save.versaoDoFormato = 9;
+    for (const p of save.sistemas[0]!.planetas) delete (p as Partial<typeof p>).retoques;
+    for (const p of antes.sistemas[0]!.planetas) p.retoques = [];
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO });
+  });
+
+  it('abre um save da versão 10, que não tinha vida forçada', () => {
+    const { save, blocos } = exemplo(), antes = structuredClone(save);
+    save.versaoDoFormato = 10;
+    for (const p of save.sistemas[0]!.planetas) delete (p as Partial<typeof p>).vidaForcada;
+    for (const p of antes.sistemas[0]!.planetas) p.vidaForcada = false;
     expect(deArquivo(paraArquivo(save, blocos)).save).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO });
   });
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { preferencias } from '../estado/preferencias.svelte';
+  import { usarQualidade } from '../visual/qualidade';
   import { onMount, tick } from 'svelte';
   import { Banco, protegerDados } from '../armazenamento/banco';
   import { Biblioteca } from '../estado/biblioteca.svelte';
@@ -10,12 +12,18 @@
   import { raioDoCorpo, tipoDe } from '../nucleo/mundo';
   import { aparenciaDe, numeroDaSemente } from '../visual/corpos';
   import { Globo } from '../visual/globo';
+  import { COR_DA_ROCHA, COR_DO_SOLO, type Camada } from '../visual/paletas';
+  import { entregar } from './arquivo';
   import Ajustes from './Ajustes.svelte';
   import CriarGalaxia from './CriarGalaxia.svelte';
   import Galaxia from './Galaxia.svelte';
   import Inicio from './Inicio.svelte';
+
+  // A qualidade escolhida nos ajustes vale para as vistas que abrirem depois; a nitidez, na hora.
+  $effect.pre(() => usarQualidade(preferencias.qualidade));
   import PainelClima from './PainelClima.svelte';
   import PainelContinentes from './PainelContinentes.svelte';
+  import PainelEditar from './PainelEditar.svelte';
   import PainelEstrela from './PainelEstrela.svelte';
   import PainelPlacas from './PainelPlacas.svelte';
   import PainelPlaneta from './PainelPlaneta.svelte';
@@ -29,7 +37,7 @@
   const etapas = Object.entries(t.etapas) as [Etapa, string][];
 
   let tela: HTMLCanvasElement;
-  let passado: HTMLDialogElement;
+  let passado: HTMLDialogElement, retocado: HTMLDialogElement;
   let larguraDaJanela = $state(0);
   let globo = $state.raw<Globo>();
   let semVideo = $state(false);
@@ -50,14 +58,16 @@
     relevo: sessao.relevoAtual,
     clima: sessao.relevoAtual && sessao.clima !== null,
     tempo: sessao.ultimo > 0,
+    editar: sessao.retoques !== null,
   });
   /** Gasosos e anões só têm a primeira etapa. */
   const rochoso = $derived(sessao.tipo === 'rochoso');
-  const etapasDoTipo = $derived(rochoso ? etapas : etapas.filter(([nome]) => nome === 'planeta'));
-  $effect(() => { if (!rochoso && etapa !== 'planeta') etapa = 'planeta'; });
+  /** A edição do planeta gerado só existe no God Mode. */
+  const etapasDoTipo = $derived(rochoso ? etapas.filter(([nome]) => nome !== 'editar' || sessao.godMode) : etapas.filter(([nome]) => nome === 'planeta'));
+  $effect(() => { if (!etapasDoTipo.some(([nome]) => nome === etapa)) etapa = rochoso ? 'relevo' : 'planeta'; });
   const emDesenho = $derived(etapa === 'placas' || etapa === 'continentes');
   /** O relevo só substitui o desenho na própria etapa, e quando é deste desenho. */
-  const desenhando = $derived(emDesenho || sessao.visto !== null || !sessao.relevo || !sessao.relevoAtual);
+  const desenhando = $derived(emDesenho || sessao.visto !== null || !sessao.relevo || (!sessao.relevoAtual && !sessao.retocando));
 
   onMount(() => {
     try {
@@ -101,6 +111,7 @@
     globo?.mostrarMundo({ ...condicoes, campo: mundo.campo, seco: agua === 'vapor', faixas: estimativa?.faixas ?? null });
   });
   $effect(() => { if (sessao.pergunta) passado.showModal(); else passado.close(); });
+  $effect(() => { if (sessao.perguntaDosRetoques) retocado.showModal(); else retocado.close(); });
   $effect(() => { if (globo) globo.emMapa = emMapa && rochoso; });
   $effect(() => { if (globo) globo.girando = girando && lugar === 'planeta'; });
   $effect(() => { if (globo) globo.margemDireita = margem; });
@@ -160,11 +171,21 @@
     simularJa = true;
   }
   /** Se a ação era de outro planeta, mostra esse planeta. */
+  /** As imagens com as cores do globo saem da placa de vídeo; o resto é montado fora da tela principal. */
+  async function exportarPlaneta(largura: number) {
+    if (!globo) return;
+    const altura = largura / 2, imagens = [];
+    const pedidas: [string, Camada, boolean][] = [['natural', 'natural', true], ['esteril', 'natural', false], ['altitude', 'altitude', true], ['climas', 'climas', true], ['biomas', 'biomas', true]];
+    for (const [nome, camada, comVida] of pedidas) imagens.push({ nome, largura, altura, rgba: await globo.fotografarMapa(largura, altura, camada, comVida) });
+    const pronto = await sessao.exportar(largura, imagens, { solo: COR_DO_SOLO, rocha: COR_DA_ROCHA });
+    if (pronto) entregar(pronto, 'zip');
+  }
+
   function voltar(outro: string | null) { if (outro && lugar === 'planeta') void abrirPlaneta(outro); }
 
   function escolherEtapa(nova: Etapa) {
     etapa = nova;
-    if (nova === 'placas' || nova === 'continentes') girando = false; // desenhar em um globo girando seria impossível
+    if (nova === 'placas' || nova === 'continentes' || nova === 'editar') girando = false; // desenhar em um globo girando seria impossível
   }
 
   function teclado(e: KeyboardEvent) {
@@ -214,7 +235,7 @@
     {#if lugar === 'planeta' && !desenhando && rochoso}
       <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
     {/if}
-    <Ajustes />
+    <Ajustes exportar={lugar === 'planeta' ? exportarPlaneta : undefined} podeExportar={sessao.podeExportar && !desenhando} exportando={sessao.exportando} />
   </div>
   {#if lugar === 'planeta' && sessao.escolhas.momento && !sessao.visto}
     <button type="button" class="momento" onclick={() => escolherEtapa('tempo')}>{textos.tempo.noAlto(sessao.escolhas.momento)}</button>
@@ -264,6 +285,7 @@
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
     {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
     {:else if etapa === 'clima'}<PainelClima {sessao} {globo} />
+    {:else if etapa === 'editar'}<PainelEditar {sessao} {globo} />
     {:else}<PainelTempo {sessao} {globo} />{/if}
     {#if sessao.erro}<p class="erro" role="alert">{sessao.erro}</p>{/if}
     <p class="ajuda rodape">{emDesenho ? t.comoGirar : t.comoVer}</p>
@@ -280,6 +302,19 @@
     <div class="linha">
       <button type="button" onclick={() => sessao.recusar()}>{textos.tempo.manter}</button>
       <button type="button" class="principal" onclick={() => p.aceitar()}>{textos.tempo.mudar}</button>
+    </div>
+  {/if}
+</dialog>
+
+<dialog bind:this={retocado} aria-labelledby="retocado-titulo" oncancel={(ev) => { ev.preventDefault(); sessao.recusar(); }}>
+  {#if sessao.perguntaDosRetoques}
+    {@const p = sessao.perguntaDosRetoques}
+    <h2 id="retocado-titulo">{textos.editar.pergunta}</h2>
+    <p>{textos.editar.perguntaTexto}</p>
+    <p>{textos.tempo.daParaDesfazer}</p>
+    <div class="linha">
+      <button type="button" onclick={() => p.apagar()}>{textos.editar.apagar}</button>
+      <button type="button" class="principal" onclick={() => p.manter()}>{textos.editar.manter}</button>
     </div>
   {/if}
 </dialog>

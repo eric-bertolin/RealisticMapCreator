@@ -4,6 +4,7 @@ import { GALAXIA } from '../nucleo/constantes';
 import { avaliarLugar, longeDoCentro, type Galaxia, type Lugar } from '../nucleo/galaxia';
 import { criarSorteio, type Sorteio } from '../nucleo/sorteio';
 import { criarCeu } from './ceu';
+import { detalhe as qualidade, nitidez } from './qualidade';
 import { fragmentoDaGalaxia, fragmentoDaRegiao, fragmentoDaRevelacao, verticeDaGalaxia, verticeDaRegiao, verticeDaRevelacao } from './sombreadores';
 import type { Etiqueta } from './sistema';
 
@@ -131,7 +132,7 @@ function camada(total: number, escurece: boolean, fazer: () => { p: Ponto; cor: 
 const ROSA = new THREE.Color('#ff6f91'), BRANCO = new THREE.Color('#ffffff');
 
 /** `detalhe` menor serve para imagens pequenas. */
-function montar(g: Galaxia, detalhe = 1): THREE.Group {
+function montar(g: Galaxia, detalhe = qualidade.pontos): THREE.Group {
   const grupo = new THREE.Group(), s = criarSorteio(g.semente, 'forma'), sortear = receita(g, s);
   const centro = new THREE.Color(g.corDoCentro), disco = new THREE.Color(g.corDoDisco), brilho = 1 / detalhe ** 0.8;
   const pintar = (jovem: number) => centro.clone().lerp(disco, THREE.MathUtils.smoothstep(jovem, 0, 0.85));
@@ -257,7 +258,7 @@ export class VistaDaGalaxia {
 
   constructor(tela: HTMLCanvasElement, fixa = false) {
     this.#desenho = new THREE.WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
-    this.#desenho.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.#desenho.setPixelRatio(nitidez());
     const chances = new THREE.DataTexture(new Uint8Array(256), 256, 1, THREE.RedFormat);
     chances.magFilter = chances.minFilter = THREE.LinearFilter;
     this.#regiao = new THREE.Mesh(new THREE.CircleGeometry(GALAXIA.alcance, 128), new THREE.ShaderMaterial({
@@ -314,6 +315,7 @@ export class VistaDaGalaxia {
   #ajustar(): void {
     const { clientWidth: L, clientHeight: A } = this.#desenho.domElement;
     if (!L || !A) return;
+    if (this.#desenho.getPixelRatio() !== nitidez()) this.#desenho.setPixelRatio(nitidez());
     this.#desenho.setSize(L, A, false);
     this.#camera.aspect = L / A;
     this.#camera.setViewOffset(L, A, this.#margem / 2, 0, L, A);

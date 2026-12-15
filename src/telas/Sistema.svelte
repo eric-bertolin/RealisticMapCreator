@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { preferencias, VEZES_DA_VELOCIDADE } from '../estado/preferencias.svelte';
   import { calcularEstrela, classeDaEstrela, estrelasDe, vidaMaisCurta } from '../nucleo/estrela';
   import { onMount, untrack } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
@@ -40,7 +41,7 @@
   let escolhido = $state<string | null>(null);
   let real = $state(ultima.real);
   let zona = $state(ultima.zona);
-  let parado = $state(ultima.parado ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let parado = $state(ultima.parado ?? (preferencias.velocidade === 'parada' || matchMedia('(prefers-reduced-motion: reduce)').matches));
   let pedida = $state<number | null>(ultima.pedida);
   let passou = $state(ultima.anos);
   let rapido = $state(false);
@@ -57,7 +58,7 @@
   const rascunho = $derived(s.planetas.some((p) => !p.corpoCriado && !p.centro));
   const ocupado = $derived(filme !== null || sessao.simulacao !== null);
   const calculando = $derived(sessao.progresso !== null || sessao.avanco !== null);
-  const velocidade = $derived(pedida ?? Math.min(VELOCIDADES[1], (planetas.length ? Math.sqrt(planetas[0]!.corpo.distancia ** 3 / s.estrela.massa) : 1) * 365.25 / VOLTA_INICIAL_S));
+  const velocidade = $derived(pedida ?? Math.min(VELOCIDADES[1], (planetas.length ? Math.sqrt(planetas[0]!.corpo.distancia ** 3 / s.estrela.massa) : 1) * 365.25 / VOLTA_INICIAL_S * VEZES_DA_VELOCIDADE[preferencias.velocidade]));
   const grave = $derived(sessao.problemas.some((p) => p.nivel === 'grave'));
   const ficha = $derived(escolhido ? sessao.fichas.get(escolhido) : undefined);
   const atual = $derived(todos.find((p) => p.id === escolhido));
@@ -76,6 +77,14 @@
   /** O que a janela de exclusão vai excluir. */
   let excluindo = $state<{ nome: string; excluir: () => void; satelites: number } | null>(null);
   function perguntar(nome: string, excluir: () => void, satelites = 0) { excluindo = { nome, excluir, satelites }; exclusao.showModal(); }
+  let copiando = $state<{ id: string; nome: string; satelites: number } | null>(null);
+  let copia: HTMLDialogElement;
+  async function duplicar() {
+    const c = copiando;
+    copia.close();
+    copiando = null;
+    if (c) { const novo = await sessao.duplicarPlaneta(c.id); if (novo) escolhido = novo; }
+  }
 
   onMount(() => {
     let nova: VistaDoSistema;
@@ -233,6 +242,7 @@
       </dl>
       <div class="linha">
         <button type="button" class="principal" onclick={() => abrir(atual.id)}>{t.abrir}</button>
+        {#if atual.corpoCriado}<button type="button" onclick={() => { copiando = { id: atual.id, nome: atual.nome, satelites: luasDoAtual }; copia.showModal(); }}>{t.duplicar}</button>{/if}
         <button type="button" onclick={() => perguntar(atual.nome, () => void sessao.excluirPlaneta(atual.id), luasDoAtual)}>{t.excluir}</button>
       </div>
     </section>
@@ -363,6 +373,15 @@
   <div class="linha">
     <button type="button" onclick={() => exclusao.close()}>{t.cancelar}</button>
     <button type="button" class="principal" onclick={() => { exclusao.close(); excluindo?.excluir(); excluindo = null; }}>{t.excluir}</button>
+  </div>
+</dialog>
+
+<dialog bind:this={copia} aria-labelledby="duplicar-titulo">
+  <h2 id="duplicar-titulo">{t.duplicarPergunta(copiando?.nome ?? '')}</h2>
+  <p>{t.duplicarAviso}{#if copiando?.satelites} {t.duplicarSemSatelites}{/if}</p>
+  <div class="linha">
+    <button type="button" onclick={() => { copia.close(); copiando = null; }}>{t.cancelar}</button>
+    <button type="button" class="principal" onclick={duplicar}>{t.duplicar}</button>
   </div>
 </dialog>
 

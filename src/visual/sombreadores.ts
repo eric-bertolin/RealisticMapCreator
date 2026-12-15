@@ -1,6 +1,11 @@
 /** Programas da placa de vídeo (GLSL) usados no globo. */
 
+import { GELO } from '../nucleo/constantes';
 import { FACES } from '../nucleo/grade';
+import { INICIO_DOS_FORCADOS } from './paletas';
+
+/** Número para o GLSL, sempre com ponto decimal. */
+const f = (x: number): string => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
 const eixos = (nome: string, eixo: 'n' | 'u' | 'v') =>
   `const vec3 ${nome}[6] = vec3[6](${FACES.map((f) => `vec3(${f[eixo].map((x) => x.toFixed(1)).join()})`).join()});`;
@@ -85,6 +90,7 @@ const pintura = /* glsl */ `
   uniform float escolhida;        // placa em destaque, ou −1
   uniform bool luzTotal;
   uniform vec4 pincel;            // direção e raio em radianos; raio 0 esconde
+  uniform bool retocando;         // o azul do desenho guarda o rastro da pincelada do God Mode
   uniform vec4 marca;             // ponto consultado; o quarto número diz se aparece
   uniform float queda;            // °C a menos por metro de altitude
   #ifdef PREVIA
@@ -151,6 +157,15 @@ const pintura = /* glsl */ `
     placa = floor(placa * 255.0 + 0.5);
   }
   #endif
+  #ifdef COM_CLIMA
+  // Rastro da pincelada, lido com mistura linear entre as 4 células mais perto.
+  float lerRastro(int face, vec2 ponto) {
+    vec2 b = ponto * celulasDoDesenho + 0.5, i = floor(b), f = b - i;
+    ivec2 q = ivec2(i);
+    #define RASTRO(x, y) texelFetch(desenho, ivec3(q + ivec2(x, y), face), 0).b
+    return mix(mix(RASTRO(0, 0), RASTRO(1, 0), f.x), mix(RASTRO(0, 1), RASTRO(1, 1), f.x), f.y);
+  }
+  #endif
   /** Pinta o ponto. A normal sai no espaço do planeta. */
   vec3 pintar(int face, vec2 p, out vec3 normal, out float agua) {
     vec3 local = direcao(face, p), cor;
@@ -206,15 +221,18 @@ const pintura = /* glsl */ `
         else if (camada == 6 || camada == 7) {
           ivec2 q = ivec2(p * celulas) + 1;
           float clima = floor(texelFetch(vida, ivec3(q, face), 0).a * 255.0 + 0.5);
+          // O bioma forçado no God Mode fica depois dos climas, na linha dos biomas da paleta.
+          float forcado = floor(texelFetch(esteril, ivec3(q, face), 0).a * 255.0 + 0.5);
+          if (camada == 7 && forcado < 254.5) clima = ${INICIO_DOS_FORCADOS}.0 + forcado;
           cor = mix(daPaleta(float(camada) - 4.0, clima / 255.0), corDaAgua, agua);
         } else {
           vec3 chao = mix(texture(esteril, lugar).rgb, texture(vida, lugar).rgb, comVida);
           cor = chao * chao * CLAREZA;
           // Neve onde faz frio e cai alguma água no ano. A margem dos lagos e do mar congela depois.
-          float neve = smoothstep(0.5, -5.0, noChao) * smoothstep(0.3, 2.0, doMes(face, p, 12.0).g);
+          float neve = smoothstep(${f(GELO.neveDe)}, ${f(GELO.neveAte)}, noChao) * smoothstep(${f(GELO.chuvaDe)}, ${f(GELO.chuvaAte)}, doMes(face, p, 12.0).g);
           cor = mix(cor, vec3(0.74, 0.80, 0.87) * CLAREZA, 0.92 * neve);
           cor = mix(cor, corDaAgua, agua);
-          float gelo = seco ? 0.0 : smoothstep(-2.0, -7.0, noChao) * agua;
+          float gelo = seco ? 0.0 : smoothstep(${f(GELO.marDe)}, ${f(GELO.marAte)}, noChao) * agua;
           cor = mix(cor, vec3(0.62, 0.71, 0.79) * CLAREZA, 0.9 * gelo);
           agua *= 1.0 - gelo;
           if (camada == 4 || camada == 5) cor = mix(cor, vec3(dot(cor, vec3(0.3, 0.6, 0.1))), 0.55) * 0.55;
@@ -247,6 +265,9 @@ const pintura = /* glsl */ `
       float ate = acos(clamp(dot(local, pincel.xyz), -1.0, 1.0)) - pincel.w;
       cor = mix(cor, vec3(1.0), step(1e-4, pincel.w) * 0.9 * (1.0 - smoothstep(0.0, 1.6 * fwidth(ate), abs(ate))));
     #elif defined(COM_CLIMA)
+      if (retocando) cor = mix(cor, vec3(1.0, 0.78, 0.25), 0.55 * lerRastro(face, p));
+      float ate = acos(clamp(dot(local, pincel.xyz), -1.0, 1.0)) - pincel.w;
+      cor = mix(cor, vec3(1.0), step(1e-4, pincel.w) * 0.9 * (1.0 - smoothstep(0.0, 1.6 * fwidth(ate), abs(ate))));
       if (marca.w > 0.0) {
         float longe = length(local - marca.xyz);
         float pixels = longe / max(length(vec2(dFdx(longe), dFdy(longe))), 1e-6);

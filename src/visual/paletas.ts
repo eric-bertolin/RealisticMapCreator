@@ -1,5 +1,5 @@
 /** Cores das camadas. A legenda da tela e a placa de vídeo usam estas mesmas listas. */
-import { BIOMA_DO_CLIMA, CLIMAS, type Bioma, type SiglaDoClima } from '../nucleo/climas';
+import { BIOMA_DO_CLIMA, CLIMAS, LISTA_DE_BIOMAS, type Bioma, type SiglaDoClima } from '../nucleo/climas';
 
 export type Camada =
   | 'natural' | 'altitude' | 'temperatura' | 'chuva' | 'ventos' | 'correntes' | 'climas' | 'biomas' | 'furacoes';
@@ -33,6 +33,8 @@ export const COR_DO_BIOMA: Record<Bioma, string> = {
 };
 
 export const LARGURA_DA_PALETA = 256;
+/** Na linha dos biomas, os forçados no God Mode ficam a partir daqui, na ordem de LISTA_DE_BIOMAS. */
+export const INICIO_DOS_FORCADOS = 32;
 const numeros = (cor: string) => [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
 
 /** Quatro linhas de 256 cores: temperatura, chuva, climas e biomas (pelo número do clima). */
@@ -51,8 +53,16 @@ export function montarPaleta(): Uint8Array<ArrayBuffer> {
     por(2, i, numeros(COR_DO_CLIMA[sigla]));
     por(3, i, numeros(COR_DO_BIOMA[BIOMA_DO_CLIMA[sigla]]));
   });
+  LISTA_DE_BIOMAS.forEach((bioma, b) => por(3, INICIO_DOS_FORCADOS + b, numeros(COR_DO_BIOMA[bioma])));
   return saida;
 }
 
 export const degrade = (cores: Escala): string =>
   `linear-gradient(90deg, ${cores.map(([p, cor]) => `${cor} ${p * 100}%`).join(', ')})`;
+
+/** Cores das imagens de solo e rocha da exportação, na ordem de SOLOS e ROCHAS (`nucleo/recursos.ts`). */
+export const COR_DO_SOLO: readonly string[] = [
+  '#1f4e79', '#8c8c8c', '#b9c7d3', '#8e2c5c', '#e3c58f', '#c0392b', '#d98c3f',
+  '#9c7a3c', '#3b2a1a', '#a9a17a', '#7a8b6f', '#3f9a8f',
+];
+export const COR_DA_ROCHA: readonly string[] = ['#2c3e50', '#a93226', '#7d3c98', '#784212', '#d4ac0d', '#b2babb'];

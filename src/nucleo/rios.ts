@@ -9,6 +9,7 @@
  */
 import { RAIO_DA_TERRA_KM, RIOS } from './constantes';
 import { areasDaFace, direcaoDaCelula, tabelas, totalDeCelulas } from './grade';
+import type { Nascente } from './retoques';
 import { criarSorteio } from './sorteio';
 import type { Tarefa } from './tarefa';
 
@@ -35,7 +36,8 @@ export interface AguaDoClima {
 const DESNIVEL = 0.01;
 const MAR = -1, SEM_VISITA = -2;
 
-export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoClima, raio = 1): Tarefa<ResultadoDosRios> {
+/** `nascentes`: água a mais em algumas células, em km² com o escoamento médio da Terra (rios desenhados no God Mode). */
+export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoClima, raio = 1, nascentes: readonly Nascente[] = []): Tarefa<ResultadoDosRios> {
   const total = totalDeCelulas(n), porFace = n * n;
   const viz = tabelas.vizinhas8(n);
   const altura = new Float32Array(entrada);
@@ -92,6 +94,7 @@ export function* calcularRios(entrada: Float32Array, n: number, clima?: AguaDoCl
       }
     }
     for (let q = 0; q < terras; q++) drenagem[ordem[q]!] = propria(ordem[q]!, minima);
+    for (const { celula, area: a } of nascentes) if (destino[celula] !== MAR) drenagem[celula]! += a;
     for (let q = terras - 1; q >= 0; q--) {
       const k = ordem[q]!, o = destino[k]!;
       if (destino[o] !== MAR) drenagem[o]! += drenagem[k]!;

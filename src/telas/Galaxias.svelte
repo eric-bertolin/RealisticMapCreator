@@ -8,7 +8,7 @@
   interface Props { biblioteca: Biblioteca; abrir: (id: string) => void; voltar: () => void; escolherArquivo: () => void }
   let { biblioteca, abrir, voltar, escolherArquivo }: Props = $props();
   const t = textos.biblioteca;
-  let exclusao: HTMLDialogElement;
+  let exclusao: HTMLDialogElement, copia: HTMLDialogElement;
   let alvo = $state.raw<ItemSalvo | null>(null);
   let renomeando = $state<string | null>(null);
   let nome = $state('');
@@ -60,12 +60,22 @@
           <button type="button" class="principal" disabled={!!item.problema || biblioteca.ocupada} onclick={() => abrir(item.id)}>{t.abrir}</button>
           <button type="button" disabled={!!item.problema || biblioteca.ocupada} onclick={() => { nome = item.nome; renomeando = item.id; }}>{t.renomear}</button>
           <button type="button" disabled={!!item.problema || biblioteca.ocupada} onclick={() => baixar(item.id)}>{t.baixar}</button>
+          <button type="button" disabled={!!item.problema || biblioteca.ocupada} onclick={() => { alvo = item; copia.showModal(); }}>{t.duplicar}</button>
           <button type="button" disabled={biblioteca.ocupada} onclick={() => { alvo = item; exclusao.showModal(); }}>{t.excluir}</button>
         </div>
       </div>
     </li>
   {/each}
 </ul>
+
+<dialog bind:this={copia} aria-labelledby="duplicar-galaxia">
+  <h2 id="duplicar-galaxia">{t.duplicarPergunta(alvo?.nome ?? '')}</h2>
+  <p>{t.duplicarAviso}</p>
+  <div class="linha">
+    <button type="button" onclick={() => copia.close()}>{t.cancelar}</button>
+    <button type="button" class="principal" onclick={() => { copia.close(); if (alvo) void biblioteca.duplicar(alvo.id, textos.nomes.copia); }}>{t.duplicar}</button>
+  </div>
+</dialog>
 
 <dialog bind:this={exclusao} aria-labelledby="excluir-galaxia">
   <h2 id="excluir-galaxia">{t.excluirPergunta(alvo?.nome ?? '')}</h2>

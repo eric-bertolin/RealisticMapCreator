@@ -2,11 +2,12 @@
  * Última etapa: o clima em cada ponto da grade fina e a cor que ele dá ao
  * planeta, com e sem vegetação. Cada face é calculada sozinha.
  */
-import { CLIMAS, classificar } from './climas';
+import { CLIMAS, LISTA_DE_BIOMAS, classificar, type Bioma } from './climas';
 import { DIAS_DO_MES, GRADE_DO_CLIMA, evaporacaoDoAno } from './clima';
 import { CLIMA, type CondicoesDoPlaneta } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
 import { comMoldura, criarAmostra, direcaoDaCelula, ler, localizar, totalDeCelulas } from './grade';
+import { biomasDaFace } from './retoques';
 import type { Tarefa } from './tarefa';
 
 export interface PedidoDaSuperficie {
@@ -19,6 +20,8 @@ export interface PedidoDaSuperficie {
   /** 12 meses, em mm por dia. */
   chuva: Float32Array;
   condicoes: CondicoesDoPlaneta;
+  /** Biomas forçados no God Mode, na grade média: 0 é o calculado, b + 1 é `LISTA_DE_BIOMAS[b]`. */
+  bioma?: Uint8Array | null;
 }
 
 export interface Superficie {
@@ -27,6 +30,8 @@ export interface Superficie {
   /** Três números por ponto: raiz da cor, de 0 a 255, para guardar bem os tons escuros. */
   vida: Uint8Array<ArrayBuffer>;
   esteril: Uint8Array<ArrayBuffer>;
+  /** Bioma forçado de cada ponto, como em `PedidoDaSuperficie.bioma`. Nulo se nenhum foi. */
+  forcado: Uint8Array<ArrayBuffer> | null;
 }
 
 const GELO = CLIMAS.indexOf('EF');
@@ -40,6 +45,7 @@ export function* calcularSuperficie(o: PedidoDaSuperficie): Tarefa<Superficie> {
   const clima = new Uint8Array(n * n), vida = new Uint8Array(3 * n * n), esteril = new Uint8Array(3 * n * n);
   const d: [number, number, number] = [0, 0, 0], a = criarAmostra();
   const t = new Float64Array(12), p = new Float64Array(12), cor: Cor = [0, 0, 0];
+  const forcado = o.bioma ? biomasDaFace(o.bioma, n, face) : null;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const k = j * n + i, h = altura[k]!;
@@ -57,8 +63,13 @@ export function* calcularSuperficie(o: PedidoDaSuperficie): Tarefa<Superficie> {
       const umidade = ano / Math.max(60, evaporacaoDoAno(t));
       // Sem nenhuma chuva nem neve, o lugar frio fica com a rocha à mostra.
       const coberto = c === GELO && ano > 1;
-      corComVida(cor, umidade, media, quente);
-      if (coberto) misturar(cor, BRANCO, 1);
+      const bioma = forcado?.[k] ? LISTA_DE_BIOMAS[forcado[k]! - 1] : undefined;
+      // O bioma forçado tem a cor própria, e a neve do mês frio continua por cima, no globo.
+      if (bioma) copiar(cor, COR_DO_BIOMA[bioma]);
+      else {
+        corComVida(cor, umidade, media, quente);
+        if (coberto) misturar(cor, BRANCO, 1);
+      }
       guardar(vida, k, cor);
       corSemVida(cor, umidade, media);
       if (coberto) misturar(cor, BRANCO, 1);
@@ -66,7 +77,8 @@ export function* calcularSuperficie(o: PedidoDaSuperficie): Tarefa<Superficie> {
     }
     if ((j & 15) === 15) yield (j + 1) / n;
   }
-  return { clima, vida, esteril };
+  if (forcado) for (let k = 0; k < forcado.length; k++) if (altura[k]! <= 0) forcado[k] = 0;
+  return { clima, vida, esteril, forcado: forcado?.some((v) => v > 0) ? forcado as Uint8Array<ArrayBuffer> : null };
 }
 
 type Cor = [number, number, number];
@@ -75,6 +87,14 @@ const AREIA: Cor = [0.5, 0.35, 0.18], PEDRA_FRIA: Cor = [0.33, 0.27, 0.2], SOLO:
 const CAPIM_SECO: Cor = [0.29, 0.25, 0.1], CAMPO: Cor = [0.15, 0.2, 0.06], TUNDRA: Cor = [0.19, 0.17, 0.1];
 const MATA_TROPICAL: Cor = [0.03, 0.095, 0.022], MATA_TEMPERADA: Cor = [0.06, 0.125, 0.035], TAIGA: Cor = [0.04, 0.08, 0.04];
 const FERRUGEM: Cor = [0.4, 0.23, 0.12], CINZA: Cor = [0.24, 0.22, 0.2], LAVADO: Cor = [0.17, 0.13, 0.1], BRANCO: Cor = [0.78, 0.83, 0.88];
+
+const meio = (a: Cor, b: Cor, t = 0.5): Cor => [mistura(a[0], b[0], t), mistura(a[1], b[1], t), mistura(a[2], b[2], t)];
+/** Cor de cada bioma forçado: a que o próprio clima daria, num lugar típico dele. */
+const COR_DO_BIOMA: Record<Bioma, Cor> = {
+  florestaTropical: MATA_TROPICAL, savana: meio(CAPIM_SECO, CAMPO), desertoQuente: AREIA, desertoFrio: PEDRA_FRIA,
+  estepe: CAPIM_SECO, mediterraneo: meio(CAMPO, MATA_TEMPERADA, 0.4), florestaSubtropical: meio(MATA_TROPICAL, MATA_TEMPERADA),
+  florestaTemperada: MATA_TEMPERADA, florestaMista: meio(MATA_TEMPERADA, TAIGA), taiga: TAIGA, tundra: TUNDRA, gelo: BRANCO,
+};
 
 function misturar(cor: Cor, outra: Cor, t: number): void {
   for (let e = 0; e < 3; e++) cor[e] = mistura(cor[e]!, outra[e]!, t);

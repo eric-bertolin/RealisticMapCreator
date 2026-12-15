@@ -3,9 +3,11 @@ import {
   VERSAO_DOS_CALCULOS, adicionarBloco,
   type Bloco, type Blocos, type FotoDoPlaneta, type Planeta, type RefBloco, type Save,
 } from '../armazenamento/formato';
+import type { Lugar } from '../nucleo/galaxia';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import type { Estrela } from '../nucleo/estrela';
 import type { Centro } from '../nucleo/mundo';
+import type { Retoques } from '../nucleo/retoques';
 import { mapasDoInicio, type Escolhas, type Foto, type Instante } from './planeta';
 import { centroDe, type Sistema } from './sistema';
 
@@ -30,6 +32,29 @@ export class Conversor {
   #mudar(sistemas: Save['sistemas']): void { this.#save = { ...this.#save, alteradoEm: new Date().toISOString(), sistemas }; }
   excluirSistema(id: string): void { this.#mudar(this.#save.sistemas.filter((s) => s.id !== id)); }
   renomearSistema(id: string, nome: string): void { this.#mudar(this.#save.sistemas.map((s) => (s.id === id ? { ...s, nome } : s))); }
+
+  /**
+   * Cópia de um sistema salvo, com outro nome e lugar, no começo da história. Os planetas levam os dados, o desenho
+   * e as edições do começo; os mapas prontos só vão se eram do começo. Os blocos são os mesmos do original.
+   */
+  duplicarSistema(id: string, nome: string, lugar: Lugar): string | null {
+    const s = this.#save.sistemas.find((q) => q.id === id);
+    if (!s) return null;
+    const novoId = new Map(s.planetas.map((p) => [p.id, crypto.randomUUID()]));
+    const planetas = s.planetas.map((p): Planeta => {
+      const comeco = p.historico.find((f) => !f.momentoMa && Object.keys(f.camadas).length);
+      return {
+        ...p, id: novoId.get(p.id)!, centro: p.centro ? (novoId.get(p.centro) ?? null) : null, momentoMa: 0, refazerAte: null,
+        gerado: p.gerado && comeco !== undefined, historico: p.gerado && comeco ? [comeco] : [], retoques: p.retoques.filter((r) => !r.momentoMa),
+      };
+    });
+    const copia = {
+      ...s, id: crypto.randomUUID(), nome, lugar, momentoMa: 0, planetas,
+      cinturoes: s.cinturoes.map((c) => ({ ...c, id: crypto.randomUUID() })), cometas: s.cometas.map((c) => ({ ...c, id: crypto.randomUUID() })),
+    };
+    this.#mudar([...this.#save.sistemas, copia]);
+    return copia.id;
+  }
 
   /** Planetas que não foram abertos passam como estavam, e os mapas deles já estão guardados. */
   paraSave(s: Sistema, gerado: (e: Escolhas) => Gerado | null): { save: Save; blocos: Blocos } {
@@ -74,6 +99,10 @@ export class Conversor {
         placas: inicio.placas && guardar(inicio.placas), giros: [...inicio.giros],
         continentes: inicio.continentes && guardar(inicio.continentes), agua: e.agua, ilhas: e.ilhas,
       },
+      vidaForcada: e.vidaForcada,
+      retoques: e.retoques.map((r) => ({
+        momentoMa: r.momentoMa, altura: r.altura && guardar(r.altura), bioma: r.bioma && guardar(r.bioma), rios: r.rios.map(guardar),
+      })),
     };
   }
 
@@ -111,8 +140,12 @@ export class Conversor {
     const { estado: _, ...prontas } = p.historico.find((f) => f.momentoMa === e.momento)?.camadas ?? {};
     const foto = Object.fromEntries(Object.entries(prontas).map(([nome, ref]) => [nome, ler(ref)!])) as Foto;
     const { fechado: __, ...resto } = e;
+    const retoques = p.retoques.map((r): Retoques => ({
+      momentoMa: r.momentoMa, altura: ler(r.altura) as Int16Array<ArrayBuffer> | null, bioma: ler(r.bioma),
+      rios: r.rios.map((ref) => ler(ref) as Float32Array<ArrayBuffer> | null).filter((rio) => rio !== null),
+    }));
     return {
-      escolhas: { ...resto, placas: ler(d?.placas), giros: d?.giros ?? [], continentes: ler(d?.continentes), momento: 0, inicio: null, fotos },
+      escolhas: { ...resto, placas: ler(d?.placas), giros: d?.giros ?? [], continentes: ler(d?.continentes), momento: 0, inicio: null, fotos, retoques },
       momento: e.momento, gerado: p.gerado ? { foto, versao: p.versaoDosCalculos } : null,
     };
   }
@@ -124,7 +157,7 @@ function semMapas(p: Planeta, estrela: Estrela, centro: Centro | null): Escolhas
   return {
     id: p.id, nome: p.nome, estrela, corpo, corpoCriado, orbita: p.orbita, centro, aneis: p.aneis, semente: p.semente,
     crostaUnica: d?.crostaUnica ?? false, quantidadeDePlacas: d?.quantidadeDePlacas ?? 12, agua: d?.agua ?? 1, ilhas: d?.ilhas ?? true,
-    placas: null, giros: [], continentes: null, inicio: null, fotos, refazerAte: p.refazerAte,
+    placas: null, giros: [], continentes: null, inicio: null, fotos, refazerAte: p.refazerAte, retoques: [], vidaForcada: p.vidaForcada ?? false,
     momento: fotos.some((f) => f.momentoMa === p.momentoMa) ? p.momentoMa : 0, fechado: p,
   };
 }

@@ -16,7 +16,7 @@ import type { Evento } from '../nucleo/tectonica';
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 9;
+export const VERSAO_DO_FORMATO = 11;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -74,6 +74,19 @@ export interface Planeta {
   historico: FotoDoPlaneta[];
   /** O que o usuário desenhou e escolheu no momento 0. Nulo em saves da versão 1. */
   desenho: DesenhoSalvo | null;
+  /** Edições do God Mode, uma por momento, por cima do relevo e dos biomas calculados. */
+  retoques: RetoquesSalvos[];
+  /** No God Mode, o usuário diz que o planeta tem água líquida e vida, mesmo que o cálculo diga que não. */
+  vidaForcada: boolean;
+}
+
+export interface RetoquesSalvos {
+  momentoMa: number;
+  /** Na grade média: metros somados à altura (i16) e bioma forçado (u8; 0 é o calculado, b + 1 é o bioma b de `LISTA_DE_BIOMAS`). */
+  altura: RefBloco | null;
+  bioma: RefBloco | null;
+  /** Um bloco por rio desenhado (f32): direções x, y, z da nascente à foz. */
+  rios: RefBloco[];
 }
 
 export interface DesenhoSalvo {
@@ -151,6 +164,7 @@ export function adicionarBloco(blocos: Blocos, bloco: Bloco): RefBloco {
 export const blocosDoPlaneta = (p: Planeta): RefBloco[] => [
   p.desenho?.placas, p.desenho?.continentes,
   ...p.historico.flatMap((f) => [...Object.values(f.camadas), f.edicao?.placas, f.edicao?.continentes]),
+  ...(p.retoques ?? []).flatMap((r) => [r.altura, r.bioma, ...r.rios]),
 ].filter((r) => r != null);
 
 export const blocosCitados = (save: Save): RefBloco[] => save.sistemas.flatMap((s) => s.planetas.flatMap(blocosDoPlaneta));
@@ -249,5 +263,15 @@ function converter(lido: unknown): Save {
   // A versão 9 acrescenta campos que podem faltar: tipo e companheiras da estrela, e em volta de quem cada astro gira.
   // Sem eles, vale uma estrela comum e sozinha, como antes.
   if (save.versaoDoFormato! < 9) save.versaoDoFormato = 9;
+  // Até a versão 9, não havia edições do God Mode.
+  if (save.versaoDoFormato! < 10) {
+    for (const s of save.sistemas) for (const p of s.planetas) p.retoques ??= [];
+    save.versaoDoFormato = 10;
+  }
+  // Até a versão 10, não havia vida forçada.
+  if (save.versaoDoFormato! < 11) {
+    for (const s of save.sistemas) for (const p of s.planetas) p.vidaForcada ??= false;
+    save.versaoDoFormato = 11;
+  }
   return save as Save;
 }

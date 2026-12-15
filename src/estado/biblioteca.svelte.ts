@@ -26,6 +26,21 @@ export class Biblioteca {
       await this.listar();
     });
   }
+  /** Cópia independente de uma galáxia, com tudo, inclusive a história. Devolve o identificador dela. */
+  async duplicar(id: string, nome: (original: string, n: number) => string): Promise<string | null> {
+    let nova: string | null = null;
+    await this.#fazer('naoGravou', async () => {
+      const save = await this.#armazenamento.abrir(id), blocos = await this.#armazenamento.lerBlocos(id, blocosCitados(save).map((r) => r.id));
+      const usados = (this.itens ?? []).map((i) => i.nome);
+      let n = 1;
+      while (usados.includes(nome(save.nome, n))) n++;
+      const copia: Save = { ...save, id: crypto.randomUUID(), nome: nome(save.nome, n), alteradoEm: new Date().toISOString() };
+      await this.#armazenamento.gravar(copia, blocos);
+      await this.listar();
+      nova = copia.id;
+    });
+    return nova;
+  }
   excluir(id: string): Promise<void> {
     return this.#fazer('naoGravou', async () => { await this.#armazenamento.excluir(id); await this.listar(); });
   }

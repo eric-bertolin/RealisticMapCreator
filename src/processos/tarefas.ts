@@ -9,6 +9,7 @@ import {
 import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { calcularCampos, type Desenho } from '../nucleo/campos';
 import { desempacotar, empacotar } from '../nucleo/empacotar';
+import { exportarPlaneta, type PedidoDeExportacao } from '../nucleo/exportacao';
 import { envelhecer } from '../nucleo/envelhecer';
 import { simularGravidade, type PedidoDeGravidade } from '../nucleo/gravidade';
 import { parteDeMar, sortearContinentes, type Continentes } from '../nucleo/continentes';
@@ -19,6 +20,7 @@ import type { EstadoDaAgua } from '../nucleo/mundo';
 import type { TabelasDeRadiacao } from '../nucleo/radiacao';
 import { calcularFace, type PedidoDeFace } from '../nucleo/relevo';
 import { resumir, type ResumoDoRelevo } from '../nucleo/resumo';
+import { cavarRios, somarAltura } from '../nucleo/retoques';
 import { baixarMar, calcularRios, trechosDeRio } from '../nucleo/rios';
 import { calcularSuperficie, type PedidoDaSuperficie, type Superficie } from '../nucleo/superficie';
 import type { Tarefa } from '../nucleo/tarefa';
@@ -33,6 +35,8 @@ export interface RelevoParaTela {
   nivel: Float32Array<ArrayBuffer>;
   /** Altura média na grade média, para a foto do histórico. */
   alturaMedia: Int16Array<ArrayBuffer>;
+  /** Área que escorre por cada célula, em km², sem moldura. Só para a exportação. */
+  drenagem: Float32Array<ArrayBuffer>;
   resumo: ResumoDoRelevo;
 }
 
@@ -98,6 +102,8 @@ export interface PedidoDeRios {
   raio?: number;
   /** Sem ele, a chuva é igual em todo o planeta. */
   clima?: { temperatura: Float32Array; chuva: Float32Array; terreno: Terreno; condicoes: CondicoesDoPlaneta };
+  /** Rios desenhados no God Mode. */
+  cursos?: readonly Float32Array[];
 }
 
 export interface PedidoDeTexturas {
@@ -164,7 +170,12 @@ export const tarefas = {
   envelhecer: (o: Parameters<typeof envelhecer>[0]) => envelhecer(o),
   gravidade: (o: PedidoDeGravidade) => simularGravidade(o),
 
-  face: (o: PedidoDeFace) => calcularFace(o),
+  /** `retoque`: altura somada no God Mode, de `alturaParaLer`. */
+  *face({ retoque, ...o }: PedidoDeFace & { retoque?: Float32Array | null }): Tarefa<Float32Array<ArrayBuffer>> {
+    const altura = yield* calcularFace(o);
+    if (retoque) somarAltura(altura, o.n, o.face, retoque);
+    return altura;
+  },
 
   estimativa: (o: { condicoes: CondicoesDoPlaneta; terra: number; tabelas: TabelasDeRadiacao }) => estimarClima(o),
   co2: (o: Parameters<typeof acharCo2>[0]) => acharCo2(o),
@@ -180,17 +191,22 @@ export const tarefas = {
   },
   superficie: (o: PedidoDaSuperficie) => calcularSuperficie(o),
   texturas: (o: PedidoDeTexturas) => montarTexturas(o),
+  exportar: (o: PedidoDeExportacao) => exportarPlaneta(o),
 
   *rios(o: PedidoDeRios): Tarefa<RelevoParaTela> {
     const c = o.clima;
     const agua = c && aguaDosRios(c.temperatura, c.chuva, c.terreno.altura, o.n, c.condicoes);
-    const r = yield* calcularRios(baixarMar(o.altura, o.n, o.restante), o.n, agua, o.raio);
+    let entrada = baixarMar(o.altura, o.n, o.restante);
+    if (o.cursos?.length && entrada === o.altura) entrada = Float32Array.from(entrada);
+    const nascentes = o.cursos?.length ? cavarRios(entrada, o.n, o.cursos) : [];
+    const r = yield* calcularRios(entrada, o.n, agua, o.raio, nascentes);
     const altura = comMoldura(r.altura, o.n), lago = comMoldura(r.lago, o.n);
     const superficie = new Float32Array(2 * altura.length);
     for (let k = 0; k < altura.length; k++) { superficie[2 * k] = altura[k]!; superficie[2 * k + 1] = lago[k]!; }
     return {
       n: o.n, superficie, rios: trechosDeRio(o.semente, o.n, r, o.raio), nivel: r.altura.map((h, k) => h + r.lago[k]!),
       alturaMedia: Int16Array.from(reduzir(r.altura, o.n, GRADE_MEDIA), Math.round), resumo: resumir(r, o.n, o.raio),
+      drenagem: Float32Array.from(r.drenagem),
     };
   },
 };
@@ -204,7 +220,8 @@ function* montarTexturas(o: PedidoDeTexturas): Tarefa<ClimaParaTela> {
     const c = origem[q]!, f = faces[Math.floor(c / porFace)]!, k = c % porFace;
     for (let e = 0; e < 3; e++) { vida[4 * q + e] = f.vida[3 * k + e]!; esteril[4 * q + e] = f.esteril[3 * k + e]!; }
     vida[4 * q + 3] = f.clima[k]!;
-    esteril[4 * q + 3] = 255;
+    // O quarto número da cor sem vida guarda o bioma forçado no God Mode: 255 é o calculado.
+    esteril[4 * q + 3] = f.forcado?.[k] ? f.forcado[k]! - 1 : 255;
   }
   yield 0.4;
 

@@ -15,7 +15,7 @@
   const t = textos.galaxia, NOVO = 'novo';
 
   let tela: HTMLCanvasElement;
-  let exclusao: HTMLDialogElement;
+  let exclusao: HTMLDialogElement, copia: HTMLDialogElement;
   let vista = $state.raw<VistaDaGalaxia>();
   let escolhendo = $state(false);
   let ponto = $state.raw<Lugar | null>(null);
@@ -125,6 +125,7 @@
         </dl>
         <div class="linha">
           <button type="button" class="principal" onclick={abrir}>{t.abrir}</button>
+          <button type="button" onclick={() => copia.showModal()}>{t.duplicar}</button>
           <button type="button" onclick={() => exclusao.showModal()}>{t.excluir}</button>
         </div>
       </section>
@@ -149,6 +150,14 @@
   {#if !escolhendo}<p class="ajuda rodape">{t.ajuda}</p>{/if}
 </aside>
 
+<dialog bind:this={copia} aria-labelledby="duplicar-sistema">
+  <h2 id="duplicar-sistema">{t.duplicarPergunta(escolhido?.nome ?? '')}</h2>
+  <p>{t.duplicarAviso}</p>
+  <div class="linha">
+    <button type="button" onclick={() => copia.close()}>{t.cancelar}</button>
+    <button type="button" class="principal" onclick={() => { copia.close(); const novo = escolhido && sessao.duplicarSistema(escolhido.id); if (novo) sessao.abrirSistema(novo); }}>{t.duplicar}</button>
+  </div>
+</dialog>
 <dialog bind:this={exclusao} aria-labelledby="excluir-sistema">
   <h2 id="excluir-sistema">{t.excluirPergunta(escolhido?.nome ?? '')}</h2>
   <p>{t.excluirAviso(sessao.criados.length)}</p>

@@ -28,6 +28,9 @@ export const BIOMA_DO_CLIMA: Record<SiglaDoClima, Bioma> = {
   ET: 'tundra', EF: 'gelo',
 };
 
+/** Os biomas em ordem fixa: a posição é o número do bioma forçado no God Mode e na exportação. */
+export const LISTA_DE_BIOMAS: readonly Bioma[] = [...new Set(Object.values(BIOMA_DO_CLIMA))];
+
 const codigo = (sigla: SiglaDoClima): number => CLIMAS.indexOf(sigla);
 const [AF, BWH, BSH, CSA, DSA, ET, EF] = (['Af', 'BWh', 'BSh', 'Csa', 'Dsa', 'ET', 'EF'] as const).map(codigo) as
   [number, number, number, number, number, number, number];

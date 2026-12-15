@@ -17,9 +17,9 @@
 
 <svg viewBox="0 0 302 118" role="img" aria-label={t.grafico}>
   {#each [menor, maior] as v (v)}
-    <line class="grade" x1={ESQUERDA} x2={DIREITA} y1={y(v)} y2={y(v)} /><text class="t" x={ESQUERDA - 4} y={y(v) + 3} text-anchor="end">{v}°</text>
+    <line class="grade" x1={ESQUERDA} x2={DIREITA} y1={y(v)} y2={y(v)} /><text class="t" x={ESQUERDA - 4} y={y(v) + 3} text-anchor="end">{t.grausCurtos(v)}</text>
   {/each}
-  <text class="c" x={DIREITA + 4} y={TOPO + 3}>{maisChuva}</text><text class="c" x={DIREITA + 4} y={BASE + 3}>0</text>
+  <text class="c" x={DIREITA + 4} y={TOPO + 3}>{t.chuvaCurta(maisChuva)}</text><text class="c" x={DIREITA + 4} y={BASE + 3}>0</text>
   {#each chuva as v, m (m)}
     <rect x={x(m) - passo / 2 + 1.5} width={passo - 3} y={BASE - altura(v)} height={altura(v)}><title>{t.meses[m]}: {t.mm(v)}, {t.graus(temperatura[m]!)}</title></rect>
     <text x={x(m)} y="114" text-anchor="middle">{t.meses[m]![0]}</text>
@@ -27,7 +27,7 @@
   {#if menor < 0 && maior > 0}<line class="zero" x1={ESQUERDA} x2={DIREITA} y1={y(0)} y2={y(0)} />{/if}
   <polyline points={temperatura.map((v, m) => `${x(m)},${y(v)}`).join(' ')} />
 </svg>
-<p class="ajuda"><i class="barra"></i>{t.camadas.chuva} (mm) <i class="linha-t"></i>{t.camadas.temperatura} (°C)</p>
+<p class="ajuda"><i class="barra"></i>{t.camadas.chuva} ({t.unidadeDaChuva}) <i class="linha-t"></i>{t.camadas.temperatura} ({t.unidadeDaTemperatura})</p>
 
 <style>
   svg { display: block; width: 100%; }

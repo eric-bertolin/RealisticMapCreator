@@ -13,6 +13,7 @@ import { Fitas } from './fitas';
 import { tracarLinhas } from './linhas';
 import { CAMADAS, LARGURA_DA_PALETA, montarPaleta, type Camada } from './paletas';
 import { Setas } from './setas';
+import { detalhe, nitidez } from './qualidade';
 import type { Aneis } from '../nucleo/astros';
 import { medirAnel, uniformesDaAparencia, uniformesDoAnel, vestir, type Aparencia } from './corpos';
 import {
@@ -22,7 +23,6 @@ import {
 
 const RAIO_DA_TERRA_M = 6_371_000;
 const RAIO_DO_HALO = 1.06;
-const DIVISOES_DA_FACE = 160;
 /** Uma volta por minuto, só para a apresentação. */
 const GIRO_POR_SEGUNDO = (2 * Math.PI) / 60;
 const SOL = new THREE.Vector3(-0.75, 0.45, 0.9).normalize();
@@ -30,6 +30,8 @@ const SOL = new THREE.Vector3(-0.75, 0.45, 0.9).normalize();
 const SEM_RIOS: readonly Camada[] = ['temperatura', 'chuva', 'ventos', 'correntes', 'furacoes'];
 /** Posição da média do ano entre as camadas mensais. */
 export const MEDIA_DO_ANO = CAMADAS_POR_FACE - 1;
+/** Pontos desenhados e lidos por quadro, ao fotografar o mapa. */
+const PIXELS_POR_FAIXA = 2 ** 18;
 const TROCA_DE_MES_MS = 350;
 const ZOOM_MAXIMO_DO_MAPA = 12;
 /** Um toque que anda menos que isto, em pixels, é um clique. */
@@ -121,7 +123,7 @@ export class Globo {
   #coroa: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   #modo = {
     escolhida: { value: -1 }, pincel: { value: new THREE.Vector4() }, marca: { value: new THREE.Vector4() },
-    celulasDoDesenho: { value: 1 }, celulas: { value: 1 },
+    celulasDoDesenho: { value: 1 }, celulas: { value: 1 }, retocando: { value: false },
     camada: { value: 0 }, comVida: { value: 1 }, mes: { value: new THREE.Vector3(MEDIA_DO_ANO, MEDIA_DO_ANO, 1) },
   };
   #texturas: Record<'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal', { value: THREE.DataArrayTexture | null }> = {
@@ -147,6 +149,8 @@ export class Globo {
 
   #desenhoAtual: DesenhoNaTela | undefined;
   #desenhoMudou = false;
+  /** Rastro da pincelada do God Mode, de 0 a 1, na grade do desenho. */
+  #rastro: Float32Array | null = null;
 
   #mira = new THREE.Raycaster();
   #encerrar = new AbortController();
@@ -163,12 +167,12 @@ export class Globo {
     this.#desenho = new THREE.WebGLRenderer({
       canvas: tela, antialias: true, powerPreference: 'high-performance',
     });
-    this.#desenho.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.#desenho.setPixelRatio(nitidez());
     this.#filtro = this.#desenho.extensions.has('OES_texture_float_linear')
       ? THREE.LinearFilter : THREE.NearestFilter;
     this.#camera.position.set(0.6, 1.1, 4.2);
 
-    const malha = new THREE.PlaneGeometry(1, 1, DIVISOES_DA_FACE, DIVISOES_DA_FACE);
+    const malha = new THREE.PlaneGeometry(1, 1, detalhe.divisoes, detalhe.divisoes);
     this.#paleta = new THREE.DataTexture(montarPaleta(), LARGURA_DA_PALETA, 4);
     this.#paleta.needsUpdate = true;
     const comuns = { ...this.#texturas, paleta: { value: this.#paleta }, ...this.#luz, ...this.#modo, ...this.#mundo };
@@ -309,6 +313,17 @@ export class Globo {
     this.#desenhoMudou = true;
   }
 
+  /**
+   * Rastro da pincelada do God Mode sobre o relevo, na mesma grade do desenho (de 0 a 1). Nulo esconde. Pode ser
+   * chamado a cada movimento do mouse.
+   */
+  mostrarRastro(rastro: Float32Array | null): void {
+    this.#rastro = rastro;
+    this.#modo.retocando.value = rastro !== null;
+    this.#mudou = true;
+    this.#desenhoMudou = this.#desenhoAtual !== undefined;
+  }
+
   /** O que aparece: a estrela, a prévia do planeta, o desenho em uma esfera lisa, o relevo ou um gasoso ou anão. */
   set cena(qual: Cena) { this.#qual = qual; this.#atualizarModo(); }
   get #desenhando(): boolean { return this.#qual !== 'relevo' && this.#qual !== 'corpo'; }
@@ -442,6 +457,70 @@ export class Globo {
     this.#ajustar(this.#desenho.domElement);
   }
 
+  /**
+   * O planeta inteiro no mapa plano, de −180° a 180° de longitude e de 90° N a 90° S, com as mesmas cores da tela.
+   * Devolve RGBA, linha a linha, de cima para baixo. Só funciona com o relevo e o clima já mostrados.
+   * Desenha uma faixa por quadro: ler a imagem inteira de uma vez para a tela por uns 0,3 s.
+   */
+  async fotografarMapa(largura: number, altura: number, camada: Camada, comVida: boolean): Promise<Uint8Array<ArrayBuffer>> {
+    const saida = new Uint8Array(4 * largura * altura), linha = 4 * largura;
+    const faixa = Math.max(1, Math.min(altura, Math.floor(PIXELS_POR_FAIXA / largura)));
+    const alvo = new THREE.WebGLRenderTarget(largura, faixa, { colorSpace: THREE.SRGBColorSpace }), pixels = new Uint8Array(linha * faixa);
+    try {
+      for (let y0 = 0; y0 < altura; y0 += faixa) {
+        await new Promise((pronto) => requestAnimationFrame(pronto));
+        const h = Math.min(faixa, altura - y0);
+        this.#fotografarFaixa(alvo, largura, altura, y0, camada, comVida, pixels);
+        // A placa de vídeo começa por baixo.
+        for (let y = 0; y < h; y++) saida.set(pixels.subarray((faixa - 1 - y) * linha, (faixa - y) * linha), (y0 + y) * linha);
+      }
+      return saida;
+    } finally {
+      alvo.dispose();
+    }
+  }
+
+  /** A faixa da imagem que começa na linha `y0` e tem a altura do alvo. */
+  #fotografarFaixa(
+    alvo: THREE.WebGLRenderTarget, largura: number, altura: number, y0: number, camada: Camada, comVida: boolean, pixels: Uint8Array,
+  ): void {
+    const faixa = alvo.height;
+    const antes = {
+      emMapa: this.#emMapa, camada: this.#camada, comVida: this.#modo.comVida.value, iluminarTudo: this.#iluminarTudo,
+      tela: this.#tamanhoDaTela.value.clone(), vista: this.#vista.vista.value.clone(), desvio: this.#vista.desvioDaTela.value,
+      marca: this.#modo.marca.value.w, pincel: this.#modo.pincel.value.w, mes: this.#modo.mes.value.clone(), rios: this.#rios.escala,
+    };
+    try {
+      this.#emMapa = true; this.#camada = camada; this.#iluminarTudo = true;
+      this.#modo.camada.value = CAMADAS.indexOf(camada);
+      this.#modo.comVida.value = comVida ? 1 : 0;
+      this.#modo.mes.value.set(MEDIA_DO_ANO, MEDIA_DO_ANO, 1);
+      this.#modo.marca.value.w = 0; this.#modo.pincel.value.w = 0;
+      this.#atualizarModo();
+      // O alvo tem `faixa` linhas; o centro dele fica no meio dessas linhas, contadas a partir de y0.
+      const radianosPorLinha = Math.PI / altura, centro = Math.PI / 2 - (y0 + faixa / 2) * radianosPorLinha;
+      this.#tamanhoDaTela.value.set(largura, faixa);
+      this.#vista.vista.value.set(0, centro, 1 / Math.PI, 2 / (faixa * radianosPorLinha));
+      this.#vista.desvioDaTela.value = 0;
+      this.#rios.escala = THREE.MathUtils.clamp(largura / (2 * Math.PI) / 900, 0.3, 2);
+      this.#desenho.setRenderTarget(alvo);
+      this.#desenho.render(this.#cenaPlana, this.#camera);
+      this.#desenho.readRenderTargetPixels(alvo, 0, 0, largura, faixa, pixels);
+    } finally {
+      this.#desenho.setRenderTarget(null);
+      this.#emMapa = antes.emMapa; this.#camada = antes.camada; this.#iluminarTudo = antes.iluminarTudo;
+      this.#modo.camada.value = CAMADAS.indexOf(antes.camada);
+      this.#modo.comVida.value = antes.comVida;
+      this.#modo.mes.value.copy(antes.mes);
+      this.#modo.marca.value.w = antes.marca; this.#modo.pincel.value.w = antes.pincel;
+      this.#tamanhoDaTela.value.copy(antes.tela);
+      this.#vista.vista.value.copy(antes.vista);
+      this.#vista.desvioDaTela.value = antes.desvio;
+      this.#rios.escala = antes.rios;
+      this.#atualizarModo();
+    }
+  }
+
   /** Nome da placa de vídeo em uso, se o navegador informar. */
   get placaDeVideo(): string {
     const gl = this.#desenho.getContext();
@@ -467,6 +546,7 @@ export class Globo {
   #ajustar(tela: HTMLCanvasElement): void {
     const { clientWidth: largura, clientHeight: altura } = tela;
     if (!largura || !altura) return;
+    if (this.#desenho.getPixelRatio() !== nitidez()) this.#desenho.setPixelRatio(nitidez());
     this.#desenho.setSize(largura, altura, false);
     this.#tamanhoDaTela.value.set(largura, altura);
     this.#camera.aspect = largura / altura;
@@ -501,6 +581,13 @@ export class Globo {
         cena.add(new THREE.Mesh(forma, new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines })));
       }
     void Promise.all([cena, this.#cena, this.#cenaDaEstrela].map((c) => this.#desenho.compileAsync(c, this.#camera)));
+    // Fotografar o mapa desenha fora da tela, o que pede outra versão de cada programa.
+    const foto = new THREE.Scene(), alvo = new THREE.WebGLRenderTarget(1, 1, { colorSpace: THREE.SRGBColorSpace });
+    for (const fitas of [this.#rios, this.#ventos, this.#correntes]) foto.add(fitas.malha.clone());
+    this.#desenho.setRenderTarget(alvo);
+    const pronto = Promise.all([cena, foto].map((c) => this.#desenho.compileAsync(c, this.#camera)));
+    this.#desenho.setRenderTarget(null);
+    void pronto.finally(() => alvo.dispose());
   }
 
   #atualizarModo(): void {
@@ -543,10 +630,12 @@ export class Globo {
       this.#trocar('desenho', new Uint8Array(4 * origem.length), n + 2, 6, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.NearestFilter);
     }
     const textura = this.#texturas.desenho.value!, dados = textura.image.data as Uint8Array;
+    const rastro = this.#rastro?.length === totalDeCelulas(n) ? this.#rastro : null;
     for (let k = 0; k < origem.length; k++) {
       const c = origem[k]!;
       dados[4 * k] = placas ? placas[c]! : 0;
       dados[4 * k + 1] = continentes?.[c] ? 255 : 0;
+      dados[4 * k + 2] = rastro ? Math.round(255 * rastro[c]!) : 0;
     }
     textura.needsUpdate = true;
     if (placas) this.#setas.definir(placas, giros, n);
@@ -578,10 +667,14 @@ export class Globo {
     tela.addEventListener('contextmenu', (e) => e.preventDefault(), opcoes);
     tela.addEventListener('pointerdown', (e) => {
       if (toque !== null) return;
-      solto = { id: e.pointerId, x: e.clientX, y: e.clientY, andou: false };
-      if (this.#vista.plano.value) { tela.setPointerCapture(e.pointerId); return; }
       const p = this.aoTocar && e.button === 0 ? this.#apontar(e) : null;
-      if (!p) return; // fora do planeta, o arrasto gira a câmera
+      if (!p) {
+        // Fora do planeta, ou sem pincel, o arrasto gira a câmera ou move o mapa plano.
+        solto = { id: e.pointerId, x: e.clientX, y: e.clientY, andou: false };
+        if (this.#vista.plano.value) tela.setPointerCapture(e.pointerId);
+        return;
+      }
+      solto = null;
       toque = e.pointerId;
       tela.setPointerCapture(e.pointerId);
       this.#controles.enabled = false;
@@ -622,7 +715,7 @@ export class Globo {
       }
       if (toque !== e.pointerId) return;
       toque = null;
-      this.#controles.enabled = true;
+      this.#controles.enabled = !this.#vista.plano.value;
       this.aoTocar?.(fase, this.#apontar(e));
     };
     tela.addEventListener('pointerup', soltar('fim'), opcoes);

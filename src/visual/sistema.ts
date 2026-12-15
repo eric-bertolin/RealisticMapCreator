@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ORBITA } from '../nucleo/constantes';
+import { detalhe, nitidez } from './qualidade';
 import type { Continentes } from '../nucleo/continentes';
 import { calcularEstrela, corDaEstrela, estrelasDe, type DadosDaEstrela, type Estrela } from '../nucleo/estrela';
 import {
@@ -163,7 +164,7 @@ export class VistaDoSistema {
   constructor(tela: HTMLCanvasElement, miniatura = false) {
 
     this.#desenho = new THREE.WebGLRenderer({ canvas: tela, antialias: true, powerPreference: 'high-performance' });
-    this.#desenho.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.#desenho.setPixelRatio(nitidez());
     this.#clarao = new THREE.Mesh(this.#coroaGeometria, coroa({ value: new THREE.Vector3(1, 0.75, 0.45) }, 0.2));
     this.#clarao.material.depthTest = false;
     this.#clarao.visible = false;
@@ -632,6 +633,7 @@ export class VistaDoSistema {
   #ajustar(): void {
     const { clientWidth: largura, clientHeight: altura } = this.#desenho.domElement;
     if (!largura || !altura) return;
+    if (this.#desenho.getPixelRatio() !== nitidez()) this.#desenho.setPixelRatio(nitidez());
     this.#desenho.setSize(largura, altura, false);
     this.#camera.aspect = largura / altura;
     this.#camera.setViewOffset(largura, altura, this.#margemDireita / 2, 0, largura, altura);
@@ -909,7 +911,7 @@ function coroa(cor: { value: THREE.Vector3 }, raio: number): THREE.ShaderMateria
 
 /** Pontos de um cinturão, sempre os mesmos para o mesmo cinturão. Massa maior, mais pontos. */
 function geometriaDoCinturao(c: Cinturao): THREE.BufferGeometry {
-  const P = PONTOS_DO_CINTURAO, n = Math.round(THREE.MathUtils.clamp(P.minimo + P.porDecada * Math.log10(c.massa / 1e-6), P.minimo, P.maximo));
+  const P = PONTOS_DO_CINTURAO, n = Math.round(detalhe.pontos * THREE.MathUtils.clamp(P.minimo + P.porDecada * Math.log10(c.massa / 1e-6), P.minimo, P.maximo));
   const s = criarSorteio(c.id, 'cinturao'), elementos = new Float32Array(3 * n), angulos = new Float32Array(3 * n), gelado = new Float32Array(n);
   const grau = Math.PI / 180;
   for (let k = 0; k < n; k++) {

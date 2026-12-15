@@ -11,7 +11,7 @@ import { Conversor, type Gerado } from './conversor';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import { escolhasIniciais, mudarEscolhas, type Escolhas, type Instante } from './planeta';
 import {
-  acertarSatelites, alcance, avisosDosPequenos, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, atrasado, comPlanetaNovo, comSateliteNovo, distanciaCorrigida, faixaDoSatelite, mudarEstrela, nomeLivre,
+  acertarSatelites, alcance, avisosDosPequenos, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, atrasado, comCopia, comPlanetaNovo, comSateliteNovo, distanciaCorrigida, faixaDoSatelite, mudarEstrela, nomeLivre,
   problemasDe, problemasDosSatelites, satelitesDe, semCompanheira, sistemaInicial, todosOsProblemas, trocarPlaneta, type Sistema,
 } from './sistema';
 
@@ -209,6 +209,60 @@ describe('satélites e anéis', () => {
     expect(j!.aneis).toEqual(aneis);
     expect(l!.centro).toEqual(s.planetas[1]!.centro);
     expect(l!.corpo).toEqual(s.planetas[1]!.corpo);
+  });
+});
+
+describe('duplicar', () => {
+  const retoque = (momentoMa: number) => ({ momentoMa, altura: new Int16Array(96).fill(500), bioma: null, rios: [] });
+
+  it('a cópia de um planeta leva o começo, numa órbita sem problemas, e o original não muda', () => {
+    const a = { ...comHistoria('Terra', 1), retoques: [retoque(0), retoque(20)], vidaForcada: true }, s = com(a);
+    const { sistema, id } = comCopia(s, a, 'Terra (cópia)'), copia = sistema.planetas.find((p) => p.id === id)!;
+    expect(sistema.planetas[0]).toBe(a);
+    expect(copia).toMatchObject({ nome: 'Terra (cópia)', momento: 0, fotos: [], inicio: null, refazerAte: null, semente: a.semente, vidaForcada: true });
+    expect(copia.id).not.toBe(a.id);
+    expect(copia.continentes).toBe(a.inicio!.continentes);
+    expect(copia.placas).toBe(a.inicio!.placas);
+    expect(copia.retoques.map((r) => r.momentoMa)).toEqual([0]);
+    expect(todosOsProblemas(sistema)).toEqual([]);
+    expect(sistema.momento).toBe(s.momento);
+  });
+
+  it('a cópia de um satélite gira em volta do mesmo planeta, e a de um planeta vai sem os satélites', () => {
+    const j = planeta('J', 5.2, 317.8, { corpo: { ...TERRA_DE_HOJE, tipo: 'gasoso', massa: 317.8, distancia: 5.2, dia: 9.9 }, placas: null, continentes: null });
+    const novo = comSateliteNovo(com(j), j.id, 'J I'), s = { ...novo.sistema, planetas: novo.sistema.planetas.map((p) => (p.id === novo.id ? { ...p, corpoCriado: true } : p)) };
+    const lua = satelitesDe(s, j.id)[0]!, copiaDaLua = comCopia(s, lua, 'J I (cópia)');
+    expect(satelitesDe(copiaDaLua.sistema, j.id).map((l) => l.nome)).toEqual(['J I', 'J I (cópia)']);
+    expect(problemasDosSatelites(copiaDaLua.sistema, j.id)).toEqual([]);
+    const copiaDeJ = comCopia(s, j, 'J (cópia)');
+    expect(satelitesDe(copiaDeJ.sistema, copiaDeJ.id)).toEqual([]);
+  });
+
+  it('a cópia de um sistema salvo tem identificadores novos, o lugar pedido e começa do começo', () => {
+    const a = { ...comHistoria('A', 1), retoques: [retoque(0), retoque(20)] }, b = planeta('B', 2, 3);
+    const s = { ...com(a, b), momento: 20 }, c = new Conversor(criarSave('g'));
+    c.paraSave(s, (e) => (e.id === b.id ? { foto: { altura: new Int16Array(96).fill(-300) }, versao: VERSAO_DOS_CALCULOS } : null));
+    const id = c.duplicarSistema(s.id, 'Cópia', [0.2, 0.1])!, copia = c.deSave(id)!, original = c.deSave(s.id)!;
+    expect(copia).toMatchObject({ nome: 'Cópia', lugar: [0.2, 0.1], momento: 0, estrela: original.estrela });
+    expect(copia.planetas.map((p) => [p.nome, p.momento, p.fotos.length])).toEqual([['A', 0, 0], ['B', 0, 0]]);
+    expect(copia.planetas.some((p) => original.planetas.some((q) => q.id === p.id))).toBe(false);
+    const [pa, pb] = copia.planetas.map((p) => p.fechado!);
+    expect(pa!.retoques.map((r) => r.momentoMa)).toEqual([0]);
+    // B estava pronto no começo: a cópia leva os mapas, nos mesmos blocos. A só estava pronto em outro momento.
+    expect(pb!.gerado).toBe(true);
+    expect(pa!.gerado).toBe(false);
+    expect(blocosDoPlaneta(pb!)).toEqual(blocosDoPlaneta(original.planetas[1]!.fechado!));
+    expect(c.duplicarSistema('nenhum', 'x', [0, 0])).toBeNull();
+  });
+
+  it('a cópia de um satélite salvo continua presa à cópia do planeta', () => {
+    const j = planeta('J', 5.2, 317.8, { corpo: { ...TERRA_DE_HOJE, tipo: 'gasoso', massa: 317.8, distancia: 5.2, dia: 9.9 }, placas: null, continentes: null });
+    const { sistema, id: lua } = comSateliteNovo(com(j), j.id, 'J I'), c = new Conversor(criarSave('g'));
+    c.paraSave(sistema, () => null);
+    const copia = c.deSave(c.duplicarSistema(sistema.id, 'Cópia', [0, 0.3])!)!;
+    const [cj, cl] = copia.planetas;
+    expect(cl!.id).not.toBe(lua);
+    expect(cl!.centro!.id).toBe(cj!.id);
   });
 });
 

@@ -26,19 +26,25 @@ import type { Orbita, Problema } from '../nucleo/orbitas';
 import { maresDe, sortearCometa, type Cinturao, type Cometa, type FonteDeMare } from '../nucleo/pequenos';
 import { sortearGiros } from '../nucleo/placas';
 import { criarSorteio } from '../nucleo/sorteio';
-import { Equipe, gerarPlaneta } from '../processos/gerarPlaneta';
+import { Equipe, gerarPlaneta, refazerBiomas, type ClimaBruto } from '../processos/gerarPlaneta';
 import { foiCancelado, Processador } from '../processos/processador';
 import { buscarTabelas } from '../processos/radiacao';
 import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from '../processos/tarefas';
+import type { ResultadoDosCampos } from '../nucleo/campos';
+import type { FotoParaExportar, ImagemPronta, PedidoDeExportacao } from '../nucleo/exportacao';
+import type { Baixado } from './biblioteca.svelte';
+import { fichaDoPlaneta } from './exportar';
 import { textos } from '../textos';
 import { Conversor, type Gerado } from './conversor';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import {
   condicoesDasEscolhas, envelhecidos, escolhasIniciais, instanteDe, mapasDe, mapasDoInicio, mesmoRelevo, mudarEscolhas, novaSemente,
-  paraDesenho, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
+  paraDesenho, retoquesDe, trocarRetoques, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
 } from './planeta';
+import { preferencias } from './preferencias.svelte';
+import type { Retoques } from '../nucleo/retoques';
 import {
-  acertarSatelites, acharPlaneta, alcance, avisosDosPequenos, cinturaoCorrigido, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, astrosDosSatelites, atrasado, comPlanetaNovo, comSateliteNovo, criados,
+  acertarSatelites, acharPlaneta, alcance, avisosDosPequenos, cinturaoCorrigido, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, astrosDosSatelites, atrasado, comCopia, comPlanetaNovo, comSateliteNovo, criados,
   distanciaCorrigida, distanciaCorrigidaDoSatelite, estrelaDoMomento, faixaDoSatelite, hospedeiroDoPlaneta, massaEm, momentoMaisPerto, mudarEstrela, nomeLivre, planetaNoMomento, semCompanheira,
   planetarioDe, problemasDe, problemasDosSatelites, satelitesDe, sistemaInicial, todosOsProblemas, trocarPlaneta, type Sistema,
 } from './sistema';
@@ -57,6 +63,9 @@ const PEDACO = 50;
 /** Uma mudança no passado que apaga o que vem depois espera a resposta do usuário. */
 export interface Pergunta { perde: 'depois' | 'tudo'; momento: number; ate: number; aceitar(): void }
 
+/** Mudou o desenho por baixo das edições do God Mode: o usuário escolhe se elas ficam. */
+export interface PerguntaDosRetoques { manter(): void; apagar(): void }
+
 /** O que a tela do sistema mostra de cada planeta. */
 export interface Ficha { id: string; corpo: Corpo; mundo: DadosDoMundo; media: number; agua: EstadoDaAgua; vida: Nivel; humanos: Nivel }
 
@@ -66,6 +75,21 @@ export interface Noticia { tipo: Desfecho['tipo']; anos: number; envolvidos: str
   revezam: string[] }
 
 const TENTATIVAS_DO_DADO = 30;
+/** O que muda o relevo por baixo das edições do God Mode. */
+const DEBAIXO_DOS_RETOQUES = ['placas', 'giros', 'continentes', 'semente', 'crostaUnica', 'ilhas'] as const;
+const SEM_RETOQUES = { altura: null, bioma: null, rios: [] };
+const comVidaForcada = <T extends { nivel: Nivel }>(v: T, forcada: boolean): T => (forcada ? { ...v, nivel: 'bom' } : v);
+/** Ângulo, em radianos, entre um sistema e a cópia dele na galáxia. Escolha. */
+const COPIA_AO_LADO = 0.04;
+
+/** Entre as duas escolhas, só mudaram os biomas forçados do momento da tela. */
+function soOBiomaMudou(a: Escolhas, b: Escolhas): boolean {
+  const ra = retoquesDe(a), rb = retoquesDe(b);
+  if (ra === rb || (ra?.bioma ?? null) === (rb?.bioma ?? null) || (ra?.altura ?? null) !== (rb?.altura ?? null)) return false;
+  const riosA = ra?.rios ?? [], riosB = rb?.rios ?? [];
+  if (riosA !== riosB && (riosA.length || riosB.length)) return false;
+  return mesmoRelevo({ ...a, retoques: b.retoques }, b);
+}
 
 const momentoSalvo = (i: Pick<Instante, 'estado' | 'edicao'> | null): MomentoSalvo | null => i?.estado ? {
   estado: i.estado, edicao: i.edicao?.placas ? { placas: i.edicao.placas, giros: i.edicao.giros, continentes: i.edicao.continentes } : null,
@@ -112,6 +136,9 @@ export class Sessao {
   ajustandoCo2 = $state(false);
 
   pergunta = $state.raw<Pergunta | null>(null);
+  perguntaDosRetoques = $state.raw<PerguntaDosRetoques | null>(null);
+  /** O planeta está sendo refeito por causa de uma edição do God Mode: a tela continua mostrando o relevo. */
+  retocando = $state(false);
   /** Progresso do avanço no tempo, de 0 a 1, e segundos que o último levou. */
   avanco = $state<number | null>(null);
   tempoDoAvanco = $state<number | null>(null);
@@ -136,6 +163,11 @@ export class Sessao {
   #sorteio: AbortController | undefined;
   /** Escolhas que deram origem ao relevo da tela. */
   #origem = $state.raw<{ escolhas: Escolhas } | null>(null);
+  /** Placas, vulcões e idade do fundo do mar do relevo da tela, para a exportação. */
+  #campos: ResultadoDosCampos | null = null;
+  /** Clima antes das cores, do último planeta completo, para refazer só os biomas forçados. */
+  #bruto: { escolhas: Escolhas; clima: ClimaBruto } | null = null;
+  exportando = $state<number | null>(null);
   /** O último resultado completo de cada planeta, para o save saber se ele ainda vale. */
   #gerados = new Map<string, Gerado & { escolhas: Escolhas }>();
   /** Planetas que o usuário já gerou: são refeitos sozinhos ao abrir ou mudar de momento. */
@@ -147,6 +179,12 @@ export class Sessao {
   #gravacao: Promise<void> = Promise.resolve();
 
   relevoAtual = $derived(this.#origem !== null && mesmoRelevo(this.#origem.escolhas, this.escolhas));
+  /** Sem os limites físicos, e com a edição do planeta gerado. Vale para todas as galáxias. */
+  get godMode(): boolean { return preferencias.godMode; }
+  /** Edições do God Mode no momento da tela. */
+  retoques = $derived(retoquesDe(this.escolhas));
+  /** Planetas em que o usuário já disse para manter as edições quando o desenho por baixo muda. Não é salvo. */
+  #manterRetoques = new Set<string>();
   podeGerar = $derived(paraDesenho(this.escolhas) !== null);
 
   /** O que está nos controles: vale para o começo. */
@@ -204,7 +242,8 @@ export class Sessao {
     corpo: this.hoje.corpo, estrela: this.hoje.estrela, dados: this.dados, mundo: this.mundo,
     agua: this.escolhas.agua * this.hoje.restante, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro, centro: this.escolhas.centro,
   });
-  vida = $derived(avaliarVida(this.#situacao, avaliarEstrelas(this.hoje.estrela).permite));
+  /** O cálculo, ou, com a vida forçada no God Mode, earthlike com os motivos do cálculo. */
+  vida = $derived(comVidaForcada(avaliarVida(this.#situacao, avaliarEstrelas(this.hoje.estrela).permite), this.escolhas.vidaForcada));
   humanos = $derived(avaliarHumanos(this.#situacao));
   /** Quem puxa as marés do planeta aberto: a estrela e os satélites dele, ou, num satélite, o planeta. */
   #fontesDeMare = $derived.by((): FonteDeMare[] => {
@@ -323,6 +362,29 @@ export class Sessao {
     void this.#gravar();
   }
 
+  /**
+   * Cópia de um sistema salvo, ao lado dele na galáxia (à mesma distância do centro, com o mesmo parecer), no começo
+   * da história. Não dá para desfazer: excluir tira a cópia. Devolve o identificador dela.
+   */
+  duplicarSistema(id: string): string | null {
+    const conversor = this.#conversor;
+    if (!conversor) return null;
+    if (this.comSistema && this.sistema.id === id) void this.#gravar();
+    const original = conversor.save.sistemas.find((s) => s.id === id);
+    if (!original) return null;
+    const [x, y] = original.lugar, raio = Math.hypot(x, y), angulo = Math.atan2(y, x), ocupados = conversor.save.sistemas.map((s) => s.lugar);
+    // Ao lado, no mesmo anel, longe dos que já estão lá.
+    let lugar: Lugar = [x, y];
+    for (let passo = 1; passo < 40; passo++) {
+      const a = angulo + COPIA_AO_LADO * passo, l: Lugar = [Number((raio * Math.cos(a)).toFixed(4)), Number((raio * Math.sin(a)).toFixed(4))];
+      lugar = l;
+      if (ocupados.every(([u, v]) => Math.hypot(u - l[0], v - l[1]) > COPIA_AO_LADO * raio * 0.9)) break;
+    }
+    const novo = conversor.duplicarSistema(id, nomeLivre(conversor.save.sistemas, (n) => textos.nomes.copia(original.nome, n)), lugar);
+    void this.#gravar();
+    return novo;
+  }
+
   /** Vale em todas as versões do Desfazer, que é de dentro do sistema. */
   renomearSistema(id: string, nome: string): void {
     if (!nome) return;
@@ -405,6 +467,7 @@ export class Sessao {
     this.aberto = null;
     this.relevo = this.clima = this.visto = this.estimativa = null;
     this.#origem = null;
+    this.#campos = this.#bruto = null;
     this.formulasMudaram = false;
     this.erro = '';
     this.tempoDoAvanco = null;
@@ -413,7 +476,33 @@ export class Sessao {
 
   /** Muda o planeta aberto. Se a mudança apaga parte da história, espera a confirmação do usuário. */
   aplicar(acao: string, mudancas: Partial<Escolhas>): void {
-    if (this.aberto && !this.escolhas.fechado) this.#mudarPlaneta(acao, this.escolhas, mudancas);
+    if (!this.aberto || this.escolhas.fechado) return;
+    const e = this.escolhas, retoques = retoquesDe(e);
+    // As edições do God Mode ficam por cima do relevo: se o desenho de baixo muda, o usuário decide se ficam.
+    const mexe = retoques && !this.#manterRetoques.has(e.id) && DEBAIXO_DOS_RETOQUES.some((nome) => nome in mudancas && mudancas[nome] !== e[nome]);
+    if (!mexe) { this.#mudarPlaneta(acao, e, mudancas); return; }
+    this.perguntaDosRetoques = {
+      manter: () => { this.perguntaDosRetoques = null; this.#manterRetoques.add(e.id); this.#mudarPlaneta(acao, e, mudancas); },
+      apagar: () => { this.perguntaDosRetoques = null; this.#mudarPlaneta(acao, e, { ...mudancas, ...trocarRetoques(e, SEM_RETOQUES) }); },
+    };
+  }
+
+  /** No God Mode, diz que o planeta tem água líquida e vida, contra o cálculo. Não muda o clima nem a história. */
+  forcarVida(sim: boolean): void { this.aplicar(sim ? textos.acoes.forcarVida : textos.acoes.vidaCalculada, { vidaForcada: sim }); }
+
+  /** Troca as edições do God Mode do momento da tela e refaz o planeta, se ele já tinha sido gerado. */
+  retocar(acao: string, retoques: Omit<Retoques, 'momentoMa'>): void {
+    const e = this.escolhas;
+    if (!this.aberto || e.fechado) return;
+    const gerado = this.#refazer.has(e.id);
+    this.#mudarPlaneta(acao, e, trocarRetoques(e, retoques));
+    if (gerado && this.escolhas !== e) void this.#retocarJa();
+  }
+
+  async #retocarJa(): Promise<void> {
+    const meu = this.escolhas;
+    this.retocando = true;
+    try { await this.gerar(); } finally { if (this.escolhas === meu || this.progresso === null) this.retocando = false; }
   }
 
   #mudarPlaneta(acao: string, e: Escolhas, mudancas: Partial<Escolhas>): void {
@@ -424,7 +513,7 @@ export class Sessao {
 
   /** A mudança não vale: os painéis e o globo voltam ao que estava salvo. */
   recusar(): void {
-    this.pergunta = null;
+    this.pergunta = this.perguntaDosRetoques = null;
     this.rascunhoDoCorpo = null;
     if (this.aberto) this.sistema = trocarPlaneta(this.sistema, { ...this.escolhas });
   }
@@ -562,6 +651,10 @@ export class Sessao {
     if (!mover()) return null;
     this.noticia = null;
     this.#aposMudar();
+    // Desfazer ou refazer uma edição do God Mode refaz o planeta, como a própria edição.
+    const velho = acharPlaneta(antes, aberto), novo = this.aberto === aberto ? this.escolhas : null;
+    if (velho && novo && velho !== novo && velho.retoques !== novo.retoques && this.#refazer.has(aberto)
+      && mesmoRelevo({ ...velho, retoques: novo.retoques }, novo)) void this.#retocarJa();
     const mudaram = this.sistema.planetas.filter((p) => acharPlaneta(antes, p.id) !== p);
     return mudaram.length === 1 && mudaram[0]!.id !== aberto ? mudaram[0]!.id : null;
   }
@@ -616,6 +709,22 @@ export class Sessao {
       if (linha !== this.#linha) return;
       this.#registrarSistema(textos.acoes.excluir(e.nome), acertarSatelites({ ...this.sistema, planetas: this.sistema.planetas.filter((p) => p.id !== id) }));
     } catch { this.erro = textos.planeta.naoLeu; }
+  }
+
+  /**
+   * Cópia de um planeta ou satélite, no começo da história e numa órbita livre. Se o original já tinha sido gerado,
+   * a cópia é gerada ao ser aberta. Devolve o identificador da cópia.
+   */
+  async duplicarPlaneta(id: string): Promise<string | null> {
+    const linha = this.#linha;
+    try {
+      const e = await this.#carregar(acharPlaneta(this.sistema, id)!);
+      if (linha !== this.#linha || !e.corpoCriado) return null;
+      const { sistema, id: novo } = comCopia(this.sistema, e, nomeLivre(this.sistema.planetas, (n) => textos.nomes.copia(e.nome, n)));
+      if (this.#refazer.has(e.id)) this.#refazer.add(novo);
+      this.#registrarSistema(textos.acoes.duplicar(e.nome), sistema);
+      return novo;
+    } catch { this.erro = textos.planeta.naoLeu; return null; }
   }
 
   /** Um cinturão novo, num lugar longe dos planetas. Devolve o identificador dele. */
@@ -744,7 +853,7 @@ export class Sessao {
         const situacao: Situacao = { corpo, estrela, dados, mundo, agua: e.agua * restante, crostaUnica: e.crostaUnica, termometro, centro: e.centro };
         return [e.id, {
           id: e.id, corpo, mundo, media: termometro.media, agua: termometro.agua,
-          vida: avaliarVida(situacao, avaliarEstrelas(estrela).permite).nivel, humanos: avaliarHumanos(situacao).nivel,
+          vida: comVidaForcada(avaliarVida(situacao, avaliarEstrelas(estrela).permite), e.vidaForcada).nivel, humanos: avaliarHumanos(situacao).nivel,
         }];
       }));
       if (s === this.sistema) this.fichas = new Map(prontas);
@@ -827,7 +936,7 @@ export class Sessao {
     if (this.estrelaBloqueada) return;
     this.#busca?.abort();
     const linha = this.#linha;
-    const mudar = () => linha === this.#linha && this.#registrarSistema(acao, mudarEstrela(this.sistema, ajustarEstrela(estrela, this.soEarthlike)));
+    const mudar = () => linha === this.#linha && this.#registrarSistema(acao, mudarEstrela(this.sistema, ajustarEstrela(estrela, this.soEarthlike, this.godMode)));
     if (this.sistema.planetas.some((p) => p.fechado)) void this.#carregarTodos().then(mudar, () => { this.erro = textos.planeta.naoLeu; });
     else mudar();
   }
@@ -848,7 +957,7 @@ export class Sessao {
 
   /** Com a opção earthlike, o CO₂ acompanha as outras mudanças. `acharCo2` pede a busca mesmo sem ela. */
   async mudarCorpo(acao: string, corpo: Corpo, acharCo2 = this.soEarthlike, outras: Partial<Escolhas> = {}): Promise<void> {
-    const ajustado = this.soEarthlike ? ajustarCorpo(corpo, this.dadosDoInicio, true, this.faixaDoSatelite) : corpo;
+    const ajustado = this.soEarthlike && !this.godMode ? ajustarCorpo(corpo, this.dadosDoInicio, true, this.faixaDoSatelite) : corpo;
     acharCo2 &&= tipoDe(corpo) === 'rochoso';
     this.#busca?.abort();
     if (!acharCo2) { this.rascunhoDoCorpo = null; this.aplicar(acao, { ...outras, corpo: ajustado }); return; }
@@ -922,7 +1031,9 @@ export class Sessao {
   async gerar(): Promise<void> {
     const escolhas = this.escolhas, desenho = paraDesenho(escolhas);
     if (!desenho) return;
-    const momento = momentoSalvo(instanteDe(escolhas)), { restante } = envelhecidos(escolhas);
+    if (this.#bruto && this.#bruto.escolhas === this.#origem?.escolhas && this.relevo && this.clima && soOBiomaMudou(this.#bruto.escolhas, escolhas))
+      return this.#gerarBiomas(escolhas, this.#bruto.clima, this.relevo);
+    const momento = momentoSalvo(instanteDe(escolhas)), { restante } = envelhecidos(escolhas), retoques = retoquesDe(escolhas);
     this.#controle?.abort();
     const meu = (this.#controle = new AbortController());
     this.erro = '';
@@ -932,7 +1043,7 @@ export class Sessao {
     const inicio = performance.now();
     const passou = () => (performance.now() - inicio) / 1000;
     try {
-      const { campos, relevo, clima } = await gerarPlaneta(this.#equipe, { ...desenho, momento, restante }, condicoesDasEscolhas(escolhas), {
+      const { campos, relevo, clima, bruto } = await gerarPlaneta(this.#equipe, { ...desenho, momento, restante, retoques }, condicoesDasEscolhas(escolhas), {
         sinal: meu.signal,
         aoProgredir: (v) => { if (this.#controle === meu) this.progresso = v; },
         aoTerPrevia: (previa) => {
@@ -948,6 +1059,8 @@ export class Sessao {
         },
       });
       this.clima = clima;
+      this.#campos = campos;
+      this.#bruto = { escolhas, clima: bruto };
       this.tempos = { ...this.tempos, completo: passou() };
       const foto: Foto = { altura: relevo.alturaMedia, crosta: desenho.continentes, ...clima.foto };
       if (desenho.placas) { foto.placa = desenho.placas; foto.idadeDaCrosta = campos.idade as Uint8Array<ArrayBuffer>; }
@@ -960,7 +1073,75 @@ export class Sessao {
     }
   }
 
+  /** Só os biomas forçados mudaram: refaz a superfície sobre o relevo e o clima da tela. */
+  async #gerarBiomas(escolhas: Escolhas, bruto: ClimaBruto, relevo: RelevoParaTela): Promise<void> {
+    this.#controle?.abort();
+    const meu = (this.#controle = new AbortController()), inicio = performance.now();
+    this.erro = '';
+    this.progresso = 0;
+    try {
+      const clima = await refazerBiomas(this.#equipe, relevo, bruto, condicoesDasEscolhas(escolhas), retoquesDe(escolhas)?.bioma ?? null, {
+        sinal: meu.signal, aoProgredir: (v) => { if (this.#controle === meu) this.progresso = v; },
+      });
+      this.clima = clima;
+      this.#origem = { escolhas };
+      this.#bruto = { escolhas, clima: bruto };
+      this.tempos = { ...this.tempos, completo: (performance.now() - inicio) / 1000 };
+      const anterior = this.#gerados.get(escolhas.id);
+      if (anterior) this.#gerados.set(escolhas.id, { ...anterior, escolhas, foto: { ...anterior.foto, ...clima.foto } });
+      this.#agendarSalvamento();
+    } catch (e) {
+      if (!foiCancelado(e)) this.erro = textos.relevo.erro;
+    } finally {
+      if (this.#controle === meu) this.progresso = null;
+    }
+  }
+
   cancelar(): void { this.#controle?.abort(); }
+
+  /** Dá para exportar: o planeta aberto tem relevo e clima completos, do que está nos controles. */
+  podeExportar = $derived(this.tipo === 'rochoso' && this.climaAtual !== null && this.relevo !== null);
+
+  /**
+   * Monta o zip da exportação do planeta aberto, fora da tela principal. As imagens com as cores do
+   * globo vêm prontas da tela. Devolve nulo se não deu.
+   */
+  async exportar(largura: number, imagens: ImagemPronta[], cores: PedidoDeExportacao['cores']): Promise<Baixado | null> {
+    const clima = this.climaAtual, relevo = this.relevo, campos = this.#campos, e = this.escolhas;
+    if (!this.podeExportar || !clima || !relevo || !campos || !e.continentes || this.exportando !== null) return null;
+    this.exportando = 0;
+    try {
+      const momentos = [0, ...e.fotos.map((f) => f.momentoMa)];
+      const historia: FotoParaExportar[] = await Promise.all(momentos.map(async (momentoMa) => {
+        const mapas = await this.#mapasEm(e, momentoMa), foto = e.fotos.find((f) => f.momentoMa === momentoMa);
+        return { momentoMa, continentes: mapas.continentes!, placas: e.crostaUnica ? null : mapas.placas, resumo: foto?.resumo ?? null, giros: mapas.giros };
+      }));
+      const geral = fichaDoPlaneta({
+        escolhas: e, sistema: this.sistema, estrela: this.hoje.estrela, corpo: this.hoje.corpo, dados: this.dados, em: this.emDoAberto,
+        mundo: this.mundo, clima: clima.resumo, agua: e.agua * this.hoje.restante, terra: 1 - parteDeMar(e.continentes, GRADE_MEDIA),
+        vida: this.vida, humanos: this.humanos, mares: this.mares, nomeDaGalaxia: this.galaxia?.nome ?? '',
+      });
+      const bytes = await this.#equipe.principal.executar('exportar', {
+        geral, textos: { descricoes: textos.exportacao.descricoes, leiaMe: textos.exportacao.leiaMe(e.nome) },
+        largura, raio: this.mundo.raio, gravidade: this.mundo.gravidade, vida: this.vida.nivel !== 'grave',
+        fino: { n: relevo.n, superficie: relevo.superficie, drenagem: relevo.drenagem, climaComMoldura: clima.vida, esteril: clima.esteril },
+        clima: { temperatura: clima.temperatura, chuva: clima.chuva, vento: clima.vento, corrente: clima.corrente },
+        mensal: clima.mensal,
+        crosta: {
+          n: campos.campos.n, costa: campos.campos.costa, limite: campos.campos.limite, sobe: campos.campos.sobe, colide: campos.campos.colide, largo: campos.campos.largo,
+          abre: campos.campos.abre, historia: campos.campos.historia ?? null, marcos: campos.marcos, idade: campos.idade,
+          continentes: e.continentes, placas: e.crostaUnica ? null : e.placas,
+        },
+        momentoMa: e.momento, historia, imagens, cores,
+      }, { aoProgredir: (v) => { this.exportando = v; }, transferir: imagens.map((i) => i.rgba.buffer as ArrayBuffer) });
+      return { nome: textos.exportacao.arquivo(e.nome || textos.exportacao.semNome, e.momento), bytes };
+    } catch (erro) {
+      if (!foiCancelado(erro)) this.erro = textos.exportacao.erro;
+      return null;
+    } finally {
+      this.exportando = null;
+    }
+  }
 
   encerrar(): void {
     this.#salvarJa();

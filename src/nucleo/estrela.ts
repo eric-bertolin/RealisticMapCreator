@@ -1,5 +1,5 @@
 /** O que a massa, a idade e os metais dizem de uma estrela. Fórmulas e fontes em `constantes.ts`. */
-import { ESTRELA as E, RESTO, ZONA } from './constantes';
+import { DEUS, ESTRELA as E, RESTO, ZONA } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
 import type { Orbita } from './orbitas';
 
@@ -26,12 +26,18 @@ export interface Estrela {
   /** Sem tipo, é uma estrela comum. */
   readonly tipo?: TipoDeEstrela;
   readonly companheiras?: readonly Companheira[];
+  /**
+   * God Mode, só na estrela comum: quantas vezes a luz e a temperatura calculadas. O raio sai das duas. A vida e o
+   * envelhecimento continuam os da massa.
+   */
+  readonly livre?: Livre;
 }
+export interface Livre { readonly luz: number; readonly temperatura: number }
 
 export const tipoDaEstrelaDe = (e: Pick<Estrela, 'tipo'>): TipoDeEstrela => e.tipo ?? 'estrela';
 /** Cada estrela do sistema sozinha, a primeira antes. */
 export const estrelasDe = (e: Estrela): Estrela[] => [
-  e.tipo || e.companheiras ? { massa: e.massa, idade: e.idade, metais: e.metais, ...(e.tipo && { tipo: e.tipo }) } : e,
+  e.tipo || e.companheiras ? { massa: e.massa, idade: e.idade, metais: e.metais, ...(e.tipo && { tipo: e.tipo }), ...(e.livre && { livre: e.livre }) } : e,
   ...(e.companheiras ?? []).map((c) => ({ massa: c.massa, idade: e.idade, metais: e.metais, tipo: c.tipo })),
 ];
 
@@ -98,8 +104,9 @@ export function calcularEstrela(estrela: Estrela): DadosDaEstrela {
   const meia = naMeiaIdade(massa), vida = vidaDaEstrela(massa);
   const momento = limitar(idade / vida, 0, 1) / (E.idadeDoSol / E.vidaDoSol);
   const clareou = 1 / (1 + E.clareia * (1 - momento));
-  const luminosidade = (meia.luz / acerto.luz) * clareou;
-  const temperatura = meia.temperatura * (E.temperaturaDoSol / acerto.temperatura) * clareou ** ((1 - 2 * E.raioComBrilho) / 4);
+  const livre = estrela.livre ?? { luz: 1, temperatura: 1 };
+  const luminosidade = (meia.luz / acerto.luz) * clareou * livre.luz;
+  const temperatura = meia.temperatura * (E.temperaturaDoSol / acerto.temperatura) * clareou ** ((1 - 2 * E.raioComBrilho) / 4) * livre.temperatura;
   const fase = faseAtiva(massa);
   const raiosX = E.raiosXNoInicio * Math.max(1, idade / fase) ** -E.quedaDosRaiosX;
   const saida: DadosDaEstrela = {
@@ -235,29 +242,44 @@ export function massasDoTipo(tipo: TipoDeEstrela, idade: number, earthlike = fal
 
 /**
  * Limites dos controles da primeira estrela. Com `earthlike`, só o que permite planetas com água líquida e vida.
- * Uma estrela comum limita a idade pela vida dela; as companheiras se ajustam à idade escolhida.
+ * Uma estrela comum limita a idade pela vida dela; as companheiras se ajustam à idade escolhida. No God Mode
+ * (`deus`), a estrela comum passa das faixas medidas, e `earthlike` não vale.
  */
-export function limitesDaEstrela(e: Pick<Estrela, 'massa' | 'tipo' | 'idade'>, earthlike: boolean): { massa: Faixa; idade: Faixa; metais: Faixa } {
-  const tipo = tipoDaEstrelaDe(e), metais = earthlike ? [E.metalParaRochosos, E.metalMaximo] as const : [E.metalMinimo, E.metalMaximo] as const;
+export function limitesDaEstrela(e: Pick<Estrela, 'massa' | 'tipo' | 'idade'>, earthlike: boolean, deus = false): { massa: Faixa; idade: Faixa; metais: Faixa } {
+  earthlike &&= !deus;
+  const tipo = tipoDaEstrelaDe(e), metais = deus ? [DEUS.metalMinimo, DEUS.metalMaximo] as const
+    : earthlike ? [E.metalParaRochosos, E.metalMaximo] as const : [E.metalMinimo, E.metalMaximo] as const;
   if (tipo !== 'estrela') return { massa: massasDoTipo(tipo, e.idade), idade: UNIVERSO, metais };
   const vida = vidaDaEstrela(e.massa);
   return {
-    massa: earthlike ? [E.earthlikeMinima, E.earthlikeMaxima] as const : [E.massaMinima, E.massaMaxima] as const,
-    idade: earthlike
+    massa: deus ? [DEUS.estrelaMinima, DEUS.estrelaMaxima] as const : earthlike ? [E.earthlikeMinima, E.earthlikeMaxima] as const : [E.massaMinima, E.massaMaxima] as const,
+    idade: deus ? [DEUS.idadeMinima, idadeMaxima(e.massa)] as const : earthlike
       ? [E.idadeMinimaParaVida, Math.min(E.idadeDoUniverso, vida * E.parteDaVida)] as const
       : [Math.min(E.idadeMinima, vida / 10), idadeMaxima(e.massa)] as const,
     metais,
   };
 }
 
-/** Traz a estrela para dentro dos limites. A vida depende da massa, então a idade pode mudar junto, e as companheiras depois dela. */
-export function ajustarEstrela(e: Estrela, earthlike: boolean): Estrela {
-  const tipo = tipoDaEstrelaDe(e), dele = (massa: number) => limitesDaEstrela({ massa, tipo, idade: e.idade }, earthlike);
+/** Faixa da luz e da temperatura livres do God Mode, em vezes a calculada. */
+export const LIMITES_LIVRES = { luz: [1 / DEUS.luzLivre, DEUS.luzLivre], temperatura: [1 / DEUS.temperaturaLivre, DEUS.temperaturaLivre] } as const;
+
+/**
+ * Traz a estrela para dentro dos limites. A vida depende da massa, então a idade pode mudar junto, e as companheiras depois dela.
+ * A luz e a temperatura livres do God Mode continuam, mesmo fora dele: são dados da estrela.
+ */
+export function ajustarEstrela(e: Estrela, earthlike: boolean, deus = false): Estrela {
+  const tipo = tipoDaEstrelaDe(e), dele = (massa: number) => limitesDaEstrela({ massa, tipo, idade: e.idade }, earthlike, deus);
   let massa = e.massa, l = dele(massa);
   if (tipo === 'estrela') { massa = limitar(e.massa, l.massa[0], l.massa[1]); l = dele(massa); }
   const idade = limitar(e.idade, l.idade[0], l.idade[1]);
-  if (tipo !== 'estrela') { l = limitesDaEstrela({ massa, tipo, idade }, earthlike); massa = limitar(massa, l.massa[0], l.massa[1]); }
-  const saida: Estrela = { massa, idade, metais: limitar(e.metais, l.metais[0], l.metais[1]), ...(e.tipo && e.tipo !== 'estrela' && { tipo: e.tipo }) };
+  if (tipo !== 'estrela') { l = limitesDaEstrela({ massa, tipo, idade }, earthlike, deus); massa = limitar(massa, l.massa[0], l.massa[1]); }
+  const livre = tipo === 'estrela' && e.livre ? {
+    luz: limitar(e.livre.luz, ...LIMITES_LIVRES.luz), temperatura: limitar(e.livre.temperatura, ...LIMITES_LIVRES.temperatura),
+  } : null;
+  const saida: Estrela = {
+    massa, idade, metais: limitar(e.metais, l.metais[0], l.metais[1]), ...(e.tipo && e.tipo !== 'estrela' && { tipo: e.tipo }),
+    ...(livre && (livre.luz !== 1 || livre.temperatura !== 1) && { livre }),
+  };
   return e.companheiras?.length ? { ...saida, companheiras: e.companheiras.map((c) => ajustarCompanheira(c, idade)) } : saida;
 }
 

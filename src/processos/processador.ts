@@ -9,6 +9,8 @@ interface Espera {
 export interface OpcoesDeExecucao {
   aoProgredir?: (valor: number) => void;
   sinal?: AbortSignal;
+  /** Memórias entregues ao processo sem cópia: deixam de valer aqui. */
+  transferir?: ArrayBuffer[];
 }
 
 export const foiCancelado = (erro: unknown): boolean =>
@@ -30,7 +32,7 @@ export class Processador {
   }
 
   executar<N extends NomeDeTarefa>(
-    nome: N, parametros: Parametros<N>, { aoProgredir, sinal }: OpcoesDeExecucao = {},
+    nome: N, parametros: Parametros<N>, { aoProgredir, sinal, transferir }: OpcoesDeExecucao = {},
   ): Promise<Resultado<N>> {
     const id = this.#proximo++;
     return new Promise<Resultado<N>>((resolver, rejeitar) => {
@@ -50,7 +52,7 @@ export class Processador {
         aoProgredir,
       });
       sinal?.addEventListener('abort', cancelar, { once: true });
-      this.#enviar({ tipo: 'executar', id, nome, parametros });
+      this.#enviar({ tipo: 'executar', id, nome, parametros }, transferir);
     });
   }
 
@@ -61,7 +63,7 @@ export class Processador {
     this.#esperas.clear();
   }
 
-  #enviar(pedido: Pedido): void { this.#trabalhador.postMessage(pedido); }
+  #enviar(pedido: Pedido, transferir: ArrayBuffer[] = []): void { this.#trabalhador.postMessage(pedido, transferir); }
 
   #receber(r: Resposta): void {
     const espera = this.#esperas.get(r.id);

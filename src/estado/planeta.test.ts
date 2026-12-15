@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { SOL } from '../nucleo/estrela';
 import { TERRA_DE_HOJE } from '../nucleo/mundo';
-import { envelhecidos, escolhasIniciais, instanteDe, mesmoRelevo, mudarEscolhas, paraDesenho, trocarEstrela, type Escolhas, type Instante } from './planeta';
+import { envelhecidos, escolhasIniciais, instanteDe, mesmoRelevo, mudarEscolhas, paraDesenho, retoquesDe, trocarEstrela, trocarRetoques, type Escolhas, type Instante } from './planeta';
 
 const completas = (): Escolhas => ({
   ...escolhasIniciais(), placas: new Uint8Array(96).fill(1), giros: [[0, 1, 2], [3, 4, 5.5]],
@@ -74,4 +74,22 @@ it('só gera com continentes e, nas placas móveis, com placas', () => {
   expect(paraDesenho({ ...e, continentes: null })).toBeNull();
   expect(paraDesenho({ ...e, placas: null })).toBeNull();
   expect(paraDesenho({ ...e, placas: null, crostaUnica: true })).not.toBeNull();
+});
+
+it('as edições do God Mode são de cada momento, mudam o relevo e vão embora com o momento', () => {
+  const e = comHistoria(), altura = new Int16Array(96).fill(500);
+  const editada = { ...e, ...trocarRetoques(e, { altura, bioma: null, rios: [] }) };
+  expect(retoquesDe(editada)).toMatchObject({ momentoMa: 20, altura });
+  expect(retoquesDe({ ...editada, momento: 10 })).toBeNull();
+  expect(mesmoRelevo(e, editada)).toBe(false);
+  // Editar não apaga a história.
+  expect(mudarEscolhas(e, trocarRetoques(e, { altura, bioma: null, rios: [] })).perde).toBe('nada');
+  // Sem nenhuma edição, o momento sai da lista.
+  expect(trocarRetoques(editada, { altura: null, bioma: null, rios: [] }).retoques).toEqual([]);
+
+  const comTodos: Escolhas = { ...editada, retoques: [{ momentoMa: 0, altura, bioma: null, rios: [] }, ...editada.retoques, { momentoMa: 30, altura, bioma: null, rios: [] }] };
+  // Mudar o passado apaga as edições dos momentos que deixam de existir.
+  expect(mudarEscolhas(comTodos, { continentes: new Uint8Array(96).fill(1) }).novas.retoques.map((r) => r.momentoMa)).toEqual([0, 20]);
+  // Mudar o começo deixa só as do começo.
+  expect(mudarEscolhas(comTodos, { corpo: { ...e.corpo, massa: 2 } }).novas.retoques.map((r) => r.momentoMa)).toEqual([0]);
 });

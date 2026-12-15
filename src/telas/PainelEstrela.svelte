@@ -2,7 +2,7 @@
   import type { Sessao } from '../estado/sessao.svelte';
   import { ESTRELAS } from '../nucleo/constantes';
   import {
-    ajustarEstrela, calcularEstrela, classeDaEstrela, estrelasDe, limitesDaEstrela, massasDoTipo, SOL, tipoDaEstrelaDe, type Companheira, type Estrela, type TipoDeEstrela,
+    ajustarEstrela, calcularEstrela, classeDaEstrela, estrelasDe, limitesDaEstrela, LIMITES_LIVRES, massasDoTipo, SOL, tipoDaEstrelaDe, type Companheira, type Estrela, type TipoDeEstrela,
   } from '../nucleo/estrela';
   import { LETRAS } from '../nucleo/estrelas';
   import { anoDe } from '../nucleo/orbitas';
@@ -18,7 +18,8 @@
   let primeiro: HTMLDialogElement, segundo: HTMLDialogElement;
 
   const e = $derived(sessao.estrela), d = $derived(sessao.dadosDaEstrela), parecer = $derived(sessao.parecerDaEstrela);
-  const limites = $derived(limitesDaEstrela(e, sessao.soEarthlike));
+  const limites = $derived(limitesDaEstrela(e, sessao.soEarthlike, sessao.godMode));
+  const livre = $derived(e.livre ?? { luz: 1, temperatura: 1 });
   const tipo = $derived(classeDaEstrela(d)), tipoDela = $derived(tipoDaEstrelaDe(e));
   const TIPOS = ['estrela', 'anaBranca', 'neutrons', 'buracoNegro'] as const;
   const opcoesDeTipo = TIPOS.map((q) => [q, t.tiposDeEstrela[q]] as const);
@@ -35,7 +36,7 @@
   const massaDaVolta = (qual: number) => estrelasDe(e).slice(0, qual + 1).reduce((soma, q) => soma + q.massa, 0);
   const problemasDela = (qual: number) => sessao.problemasDasEstrelas.filter((p) => p.estrela === qual);
 
-  const mover = (m: Partial<Estrela>) => { sessao.rascunhoDaEstrela = ajustarEstrela({ ...e, ...m }, sessao.soEarthlike); };
+  const mover = (m: Partial<Estrela>) => { sessao.rascunhoDaEstrela = ajustarEstrela({ ...e, ...m }, sessao.soEarthlike, sessao.godMode); };
   const soltar = (m: Partial<Estrela>) => sessao.mudarEstrela(textos.acoes.estrela, { ...e, ...m });
 
   function limitar(sim: boolean) {
@@ -80,6 +81,19 @@
 <Deslizador id="metais" nome={t.metais} texto={t.vezesOSol(e.metais)} valor={e.metais} faixa={limites.metais} parado={bloqueada}
   aoMover={(metais) => mover({ metais })} aoSoltar={(metais) => soltar({ metais })} />
 <p class="ajuda">{t.metaisAjuda}</p>
+{#if sessao.godMode && tipoDela === 'estrela'}
+  <Deslizador id="luz-livre" nome={t.luzLivre} texto={t.livre(livre.luz)} valor={livre.luz} faixa={LIMITES_LIVRES.luz} log parado={bloqueada}
+    aoMover={(luz) => mover({ livre: { ...livre, luz } })} aoSoltar={(luz) => soltar({ livre: { ...livre, luz } })} />
+  <Deslizador id="temperatura-livre" nome={t.temperaturaLivre} texto={t.livre(livre.temperatura)} valor={livre.temperatura} faixa={LIMITES_LIVRES.temperatura} log parado={bloqueada}
+    aoMover={(temperatura) => mover({ livre: { ...livre, temperatura } })} aoSoltar={(temperatura) => soltar({ livre: { ...livre, temperatura } })} />
+  <p class="ajuda">{t.livreAjuda}</p>
+{/if}
+{#if e.livre}
+  <div class="aviso" data-aviso="livre">
+    <p>{t.comLivre}</p>
+    {#if !bloqueada}<button type="button" onclick={() => { const { livre: _, ...resto } = e; sessao.mudarEstrela(textos.acoes.estrela, resto); }}>{t.voltarAoCalculado}</button>{/if}
+  </div>
+{/if}
 {#snippet dadosDoResto(dados: ReturnType<typeof calcularEstrela>)}
   {#if dados.tipo === 'anaBranca'}
     <dt>{t.origem}</dt><dd>{t.massas(dados.origem ?? 0)}</dd>

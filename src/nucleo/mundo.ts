@@ -5,7 +5,7 @@
 import {
   albedoDoAnao, calorDeMare, densidadeDoAnao, periodoDoSatelite, raioDoAnao, raioDoGasoso, temperaturaDeEquilibrio, type TipoDeCorpo,
 } from './astros';
-import { AGUA, ANAO, ESTRELA, GASOSO, HUMANOS, METANO, PLANETA as P, SATELITE, TERRA, ZONA, type CondicoesDoPlaneta } from './constantes';
+import { AGUA, ANAO, DEUS, ESTRELA, GASOSO, HUMANOS, METANO, PLANETA as P, SATELITE, TERRA, ZONA, type CondicoesDoPlaneta } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
 import { distanciaDaLuz, limiteDeLuz, type DadosDaEstrela, type Estrela } from './estrela';
 import { corDaLuz, hospedeiroValido, luzesEm, massaDoHospedeiro, membrosDe, type Hospedeiro } from './estrelas';
@@ -304,12 +304,26 @@ export type Faixa = readonly [menor: number, maior: number];
  * Limites dos controles. Com `earthlike`, a faixa deixa espaço para água líquida; o CO₂ é achado pela
  * busca de `acharCo2`, então não tem limite próprio.
  */
-export function limitesDoCorpo(c: Pick<Corpo, 'massa' | 'tipo'>, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null) {
+export function limitesDoCorpo(c: Pick<Corpo, 'massa' | 'tipo'>, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null, deus = false) {
   const tipo = tipoDe(c), rochoso = tipo === 'rochoso';
-  earthlike &&= rochoso;
+  earthlike &&= rochoso && !deus;
   const zona = zonaDoPlaneta(c.massa, e.temperatura), em = (luz: number) => distanciaDaLuz(e.luminosidade, luz);
   const massa: Faixa = tipo === 'gasoso' ? [GASOSO.massaMinima, GASOSO.massaMaxima] : tipo === 'anao' ? [ANAO.massaMinima, ANAO.massaMaxima]
-    : earthlike ? [P.massaParaVida * 3, P.massaMaximaParaVida] : [P.massaMinima, P.massaMaxima];
+    : deus ? [DEUS.massaMinima, DEUS.massaMaxima] : earthlike ? [P.massaParaVida * 3, P.massaMaximaParaVida] : [P.massaMinima, P.massaMaxima];
+  if (deus) return {
+    massa,
+    ferro: [0, DEUS.ferroMaximo],
+    distancia: faixaDoSatelite ? [faixaDoSatelite[0] * DEUS.sateliteDentro, faixaDoSatelite[1] * DEUS.sateliteFora] : [DEUS.distanciaMinima, DEUS.distanciaMaxima],
+    excentricidade: [0, DEUS.excentricidadeMaxima],
+    inclinacao: [0, 90],
+    dia: [DEUS.diaMinimo, DEUS.diaMaximo],
+    pressao: [DEUS.pressaoMinima, DEUS.pressaoMaxima],
+    oxigenio: [0, DEUS.oxigenioMaximo],
+    argonio: [0, DEUS.argonioMaximo],
+    co2: [DEUS.co2Minimo, DEUS.co2Maximo],
+    metano: [DEUS.metanoMinimo, DEUS.metanoMaximo],
+    gelo: [0, 1],
+  } satisfies Record<string, Faixa> as Record<Exclude<keyof Corpo, 'giro' | 'tipo' | 'em'>, Faixa>;
   return {
     massa,
     ferro: [0, P.ferroMaximo],
@@ -328,8 +342,8 @@ export function limitesDoCorpo(c: Pick<Corpo, 'massa' | 'tipo'>, e: DadosDaEstre
 /** Escolha: menor luz da opção earthlike, em relação ao limite interno. Abaixo disso, só CO₂ demais para o resto da vida aquece. */
 const LUZ_MINIMA = 0.82;
 
-export function ajustarCorpo(c: Corpo, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null): Corpo {
-  const massa = limitar(c.massa, ...limitesDoCorpo(c, e, earthlike, faixaDoSatelite).massa), l = limitesDoCorpo({ massa, tipo: c.tipo }, e, earthlike, faixaDoSatelite);
+export function ajustarCorpo(c: Corpo, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null, deus = false): Corpo {
+  const massa = limitar(c.massa, ...limitesDoCorpo(c, e, earthlike, faixaDoSatelite, deus).massa), l = limitesDoCorpo({ massa, tipo: c.tipo }, e, earthlike, faixaDoSatelite, deus);
   const novo = { ...c, massa };
   for (const nome of Object.keys(l) as (keyof typeof l)[]) {
     const v = novo[nome];

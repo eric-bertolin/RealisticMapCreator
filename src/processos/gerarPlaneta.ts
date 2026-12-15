@@ -4,9 +4,10 @@
  * lidos sobre o relevo fino.
  */
 import type { Desenho, ResultadoDosCampos } from '../nucleo/campos';
-import { resumirTerreno, umMes, GRADE_DO_CLIMA, type MesesDoAr } from '../nucleo/clima';
+import { resumirTerreno, umMes, GRADE_DO_CLIMA, type MesesDoAr, type Terreno } from '../nucleo/clima';
 import type { CondicoesDoPlaneta } from '../nucleo/constantes';
 import { GRADE_FINA, GRADE_MEDIA } from '../nucleo/grade';
+import { alturaParaLer, type RetoquesParaGerar } from '../nucleo/retoques';
 import { Processador } from './processador';
 import { buscarTabelas } from './radiacao';
 import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from './tarefas';
@@ -37,9 +38,11 @@ export interface Acompanhar {
 
 const FACES = [0, 1, 2, 3, 4, 5], MESES = Array.from({ length: 12 }, (_, m) => m);
 
+/** `retoques`: as edições do God Mode no momento gerado. A altura entra antes dos rios e do clima. */
 export async function gerarPlaneta(
-  equipe: Equipe, desenho: Desenho & { momento: MomentoSalvo | null; restante: number }, condicoes: CondicoesDoPlaneta, { sinal, aoProgredir, aoTerPrevia, aoTerRelevo }: Acompanhar,
-): Promise<{ campos: ResultadoDosCampos; relevo: RelevoParaTela; clima: ClimaParaTela }> {
+  equipe: Equipe, desenho: Desenho & { momento: MomentoSalvo | null; restante: number; retoques?: RetoquesParaGerar | null },
+  condicoes: CondicoesDoPlaneta, { sinal, aoProgredir, aoTerPrevia, aoTerRelevo }: Acompanhar,
+): Promise<{ campos: ResultadoDosCampos; relevo: RelevoParaTela; clima: ClimaParaTela; bruto: ClimaBruto }> {
   // Parte de cada etapa no tempo total, medida no notebook de referência.
   const pesos = { formas: 0.2, base: 0.25, chuva: 0.2, rios: 0.2, superficie: 0.15 };
   const feito = new Map<string, number>();
@@ -49,13 +52,14 @@ export async function gerarPlaneta(
   };
   const tabelas = buscarTabelas();
   tabelas.catch(() => {}); // o erro aparece onde o resultado é esperado
-  const { semente, ilhas, restante } = desenho, { raio, gravidade } = condicoes;
-  const campos = await equipe.principal.executar('campos', { ...desenho, raio, gravidade }, { sinal });
+  const { semente, ilhas, restante, retoques, ...resto } = desenho, { raio, gravidade } = condicoes;
+  const campos = await equipe.principal.executar('campos', { semente, ilhas, ...resto, raio, gravidade }, { sinal });
+  const retoque = retoques?.altura ? alturaParaLer(retoques.altura) : null, cursos = retoques?.rios.length ? retoques.rios : undefined;
 
   const formas = async (n: number, aviso?: (valor: number) => void): Promise<Float32Array<ArrayBuffer>> => {
     const avancos = new Float64Array(6), altura = new Float32Array(6 * n * n);
     await Promise.all(FACES.map(async (face) => {
-      altura.set(await equipe.proximo().executar('face', { semente, ilhas, ...campos, n, face, raio, gravidade }, {
+      altura.set(await equipe.proximo().executar('face', { semente, ilhas, ...campos, n, face, raio, gravidade, retoque }, {
         sinal, aoProgredir: (v) => { avancos[face] = v; aviso?.(avancos.reduce((a, b) => a + b, 0) / 6); },
       }), face * n * n);
     }));
@@ -85,7 +89,7 @@ export async function gerarPlaneta(
   };
 
   const previa = formas(GRADE_MEDIA).then(async (altura) => {
-    const r = await equipe.proximo().executar('rios', { semente, restante, altura, n: GRADE_MEDIA, raio }, { sinal });
+    const r = await equipe.proximo().executar('rios', { semente, restante, altura, n: GRADE_MEDIA, raio, cursos }, { sinal });
     aoTerPrevia(r);
     return r;
   });
@@ -95,20 +99,40 @@ export async function gerarPlaneta(
   ]);
   const n = GRADE_FINA, { temperatura } = c.ar;
   const relevo = await equipe.principal.executar('rios',
-    { semente, restante, altura, n, raio, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes } },
+    { semente, restante, altura, n, raio, clima: { temperatura, chuva: c.chuva, terreno: c.terreno, condicoes }, cursos },
     { sinal, aoProgredir: (v) => avisar('rios', v) });
   avisar('rios', 1);
   aoTerRelevo(relevo);
 
+  const clima = await fazerSuperficie(equipe, relevo, c, condicoes, retoques?.bioma ?? null, sinal, (v) => avisar('superficie', v));
+  return { campos, relevo, clima, bruto: c };
+}
+
+/** O clima na grade do clima, antes dos climas de cada ponto e das cores. Guardado para refazer só a superfície. */
+export interface ClimaBruto { ar: MesesDoAr; corrente: Float32Array<ArrayBuffer>; terreno: Terreno; chuva: Float32Array<ArrayBuffer> }
+
+/** Climas de cada ponto, cores e texturas, sobre um relevo e um clima prontos. */
+async function fazerSuperficie(
+  equipe: Equipe, relevo: RelevoParaTela, c: ClimaBruto, condicoes: CondicoesDoPlaneta, bioma: Uint8Array | null, sinal: AbortSignal, aviso: (v: number) => void,
+): Promise<ClimaParaTela> {
+  const { n } = relevo, { temperatura } = c.ar;
   let faces = 0;
   const partes = await Promise.all(FACES.map(async (face) => {
     const r = await equipe.proximo().executar('superficie', {
-      n, face, altura: relevo.nivel.slice(face * n * n, (face + 1) * n * n), temperatura, chuva: c.chuva, condicoes,
+      n, face, altura: relevo.nivel.slice(face * n * n, (face + 1) * n * n), temperatura, chuva: c.chuva, condicoes, bioma,
     }, { sinal });
-    avisar('superficie', ++faces / 8);
+    aviso(++faces / 8);
     return r;
   }));
-  const clima = await equipe.principal.executar('texturas',
-    { n, faces: partes, ...c, nivel: relevo.nivel, condicoes }, { sinal });
-  return { campos, relevo, clima };
+  const clima = await equipe.principal.executar('texturas', { n, faces: partes, ...c, nivel: relevo.nivel, condicoes }, { sinal });
+  aviso(1);
+  return clima;
+}
+
+/** Só os biomas forçados mudaram: o relevo e o clima continuam, e só a superfície é refeita. */
+export function refazerBiomas(
+  equipe: Equipe, relevo: RelevoParaTela, c: ClimaBruto, condicoes: CondicoesDoPlaneta, bioma: Uint8Array | null,
+  { sinal, aoProgredir }: Pick<Acompanhar, 'sinal' | 'aoProgredir'>,
+): Promise<ClimaParaTela> {
+  return fazerSuperficie(equipe, relevo, c, condicoes, bioma, sinal, aoProgredir);
 }

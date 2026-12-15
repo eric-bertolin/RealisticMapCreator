@@ -564,3 +564,102 @@ export const MARE = {
    */
   travada: 3,
 } as const;
+
+/**
+ * Produtividade da vegetação pelo modelo de Miami (Lieth, 1975): o menor entre
+ * máximo / (1 + e^(a − b·T)) e máximo · (1 − e^(−c·P)), em g de matéria seca por m² e ano,
+ * com T em °C (média do ano) e P em mm por ano. Conferido no código de `NPPmodel`,
+ * do pacote soilassessment (CRAN). Feito com dados da Terra: em outros planetas, é estimativa.
+ */
+export const PRODUTIVIDADE = { maxima: 3000, a: 1.315, b: 0.119, c: 0.000664 } as const;
+
+/**
+ * Solo potencial: o que o clima, o relevo, a rocha e o tempo formariam com vegetação (Jenny, 1941).
+ * As ordens e onde se formam: Keys to Soil Taxonomy (USDA) e páginas das ordens da Universidade de
+ * Idaho. Os limites numéricos são "Escolha", calibrados para a proporção de cada solo na Terra.
+ */
+export const SOLO = {
+  /** Escolha: abaixo desta média do ano, em °C, há gelo permanente no chão (gelissolo). */
+  permafrost: -6,
+  /** Escolha: sem esta chuva no ano, em mm, sobra só rocha. */
+  chuvaMinima: 5,
+  /** Escolha: chuva dividida pela evaporação possível abaixo da qual a vegetação natural é campo, e o solo, molissolo. */
+  umidadeDoCampo: 0.6,
+  /** Escolha: na estepe (BS), abaixo desta umidade o solo é aridissolo; acima, molissolo. Na savana (Aw), abaixo de `umidadeDaSavana`, alfissolo. */
+  umidadeDaEstepe: 0.35, umidadeDaSavana: 0.9,
+  /** Escolha: força do arco de vulcões, de 0 a 1, e distância até um vulcão, em raios dele, em que o solo é andissolo. */
+  arcoVulcanico: 0.55, pertoDoVulcao: 1.6,
+  /** Escolha: acima desta altitude, em m, ou deste desnível entre vizinhas da grade média, em m por km, o solo é raso e novo (inceptissolo). */
+  altitudeDeMontanha: 1800, desnivel: 8,
+  /** Escolha: área drenada, em km², acima da qual a planície do rio tem solo novo de aluvião (entissolo), até esta altitude, em m. */
+  drenagemDaVarzea: 30_000, altitudeDaVarzea: 400,
+  /**
+   * Fertilidade natural, de 0 a 100. Escolha, na ordem que as fontes dão: molissolo "entre os mais produtivos",
+   * alfissolo "fertilidade natural relativamente alta", ultissolo "relativamente baixa", oxissolo "extremamente baixa",
+   * espodossolo "naturalmente infértil", aridissolo só com irrigação (Universidade de Idaho).
+   */
+  fertilidade: {
+    rocha: 0, gelissolo: 5, andissolo: 75, aridissolo: 15, oxissolo: 12, ultissolo: 30,
+    alfissolo: 70, molissolo: 90, espodossolo: 18, inceptissolo: 40, entissolo: 60,
+  },
+} as const;
+
+/** Rocha da crosta e chance de minérios, de 0 a 1, pela história das placas. Seção 10 da nota da etapa 2. */
+export const MINERIOS = {
+  /** Escolha: força mínima, de 0 a 1, para a rocha ser do arco de vulcões ou da cordilheira de choque. */
+  vulcanica: 0.3, metamorfica: 0.3,
+  /**
+   * Escolha: o escudo antigo (cráton) fica no meio do continente, a esta distância de limites de placas e da costa, em km.
+   * Diamantes vêm de crostas assim, com mais de 2,5 bilhões de anos (regra de Clifford).
+   */
+  escudoLimite: 900, escudoCosta: 350,
+  /** Escolha: bacias e plataformas, onde se acumula sedimento, entre estas altitudes, em m, e até esta distância da costa, em km. */
+  baciaBaixa: -250, baciaAlta: 350, baciaCosta: 500,
+  /** Escolha: chuva dividida pela evaporação possível abaixo da qual a água rasa evapora e deixa sal, e acima da qual há pântanos que viram carvão. */
+  secaDoSal: 0.5, umidadeDoCarvao: 1.1,
+  /** Escolha: chance máxima de cada minério, para ninguém ter certeza só pelo mapa. */
+  maxima: 0.9,
+} as const;
+
+/**
+ * Gelo e neve dos mapas mensais. Os mesmos números do globo, em `visual/sombreadores.ts`: o mar e os lagos
+ * congelam entre −2 e −7 °C; a neve cobre o chão entre 0,5 e −5 °C, se cair alguma água (0,3 a 2 mm por mês).
+ */
+export const GELO = { marDe: -2, marAte: -7, neveDe: 0.5, neveAte: -5, chuvaDe: 0.3, chuvaAte: 2 } as const;
+
+/**
+ * Limites dos controles no God Mode, mais largos que os físicos. Escolha: os maiores em que nenhum cálculo dá valor
+ * inválido (`src/nucleo/deus.test.ts`). Fora das faixas medidas, as fórmulas são estendidas e perdem a confiança.
+ */
+export const DEUS = {
+  /** Planeta rochoso, em massas da Terra, e parte de ferro. */
+  massaMinima: 0.01, massaMaxima: 20, ferroMaximo: 0.8,
+  /** Em UA. */
+  distanciaMinima: 0.003, distanciaMaxima: 2000, excentricidadeMaxima: 0.95,
+  /** Em horas. */
+  diaMinimo: 1, diaMaximo: 20_000,
+  /** Em bar, e partes do ar. */
+  pressaoMinima: 0.001, pressaoMaxima: 100, oxigenioMaximo: 0.95, argonioMaximo: 0.9,
+  co2Minimo: 1e-8, co2Maximo: 0.99, metanoMinimo: 1e-9, metanoMaximo: 0.2,
+  /** Num satélite, quanto a faixa de distâncias estáveis pode ser passada para dentro e para fora. */
+  sateliteDentro: 0.5, sateliteFora: 2,
+  /** Estrela comum: massa em massas do Sol, metais em potências de 10 e idade mínima em bilhões de anos. */
+  estrelaMinima: 0.08, estrelaMaxima: 150, metalMinimo: -3, metalMaximo: 1, idadeMinima: 0.001,
+  /** Luz e temperatura livres: quantas vezes a calculada, para menos e para mais. */
+  luzLivre: 1000, temperaturaLivre: 4,
+} as const;
+
+/** Edições do God Mode: pincel de altura, rios desenhados e biomas forçados. Escolha. */
+export const RETOQUE = {
+  /** Maior altura somada ou tirada, em m, e força padrão de uma pincelada. */
+  alturaMaxima: 12_000, forca: 1000,
+  /** O leito do rio desenhado fica pelo menos isto abaixo das células vizinhas, em m, e desce isto a cada célula. */
+  profundidade: 20, descida: 0.05,
+  /**
+   * Água que nasce no começo do rio desenhado, em km² de terra com o escoamento médio da Terra: um pouco acima de
+   * `RIOS.areaVisivel`, para o rio aparecer desde a nascente. A água total do planeta deixa de se conservar.
+   */
+  nascente: 30_000,
+  /** Distância entre os pontos guardados do rio, em células da grade média. */
+  passoDoRio: 0.5,
+} as const;
