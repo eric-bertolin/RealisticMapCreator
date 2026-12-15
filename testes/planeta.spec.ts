@@ -703,6 +703,173 @@ test('o tempo é do sistema inteiro, e cada planeta o alcança ao ser aberto', a
   await expect.poll(() => momento(page)).toBe(0);
 });
 
+const dado = (page: Page, nome: string) => page.locator(`[data-${nome}]`).first().getAttribute(`data-${nome}`);
+const tipo = (page: Page, nome: string) => page.getByRole('radio', { name: nome, exact: true }).check({ force: true });
+
+test('cria um gigante gasoso com satélites e anéis, e um planeta anão', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await novoPlaneta(page);
+  await tipo(page, 'Gasoso');
+  await botao(page, 'Usar Júpiter').click();
+  await levar(page, 'distancia', distancia(5.2));
+  await expect.poll(() => dado(page, 'classe')).toBe('amonia');
+  expect(Number(await dado(page, 'faixas'))).toBeGreaterThan(8);
+  await expect(page.locator('[data-parecer="vida"]')).toHaveAttribute('data-nivel', 'grave');
+  await botao(page, 'Criar planeta').click();
+  await expect(page.getByText('Tipo: Gasoso')).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('gasoso.png') });
+
+  // Satélite pequeno (como Io): começa no lugar certo e mostra o calor de maré.
+  await botao(page, 'Adicionar satélite').click();
+  await expect(page.locator('[data-satelite-de="Planeta 1"]')).toBeVisible();
+  await expect(page.locator('[data-aviso="orbita"]')).toBeHidden();
+  await botao(page, 'Criar satélite').click();
+  await expect(page.locator('[data-mare]')).toBeVisible();
+  await botao(page, 'Ver Planeta 1').click();
+  await expect(page.locator('[data-satelites="1"]')).toBeVisible();
+
+  await botao(page, 'Adicionar anéis').click();
+  await expect(page.locator('#anel-externo')).toBeVisible();
+  await levar(page, 'anel-externo', 966); // 3,9 raios
+  await expect(page.locator('[data-aviso="aneis"]')).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('gasoso-aneis.png') });
+
+  await botao(page, 'Ver sistema').click();
+  await expect(page.locator('[data-lua]')).toHaveCount(1);
+  await naLista(page, 'Planeta 1').first().click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('sistema-com-luas.png') });
+  const quadros = await quadrosPorSegundo(page);
+  console.log(JSON.stringify({ quadrosComSatelitesEAneis: quadros }));
+  expect(quadros).toBeGreaterThanOrEqual(30);
+
+  // Planeta anão, longe: fica redondo e sem clima.
+  await novoPlaneta(page);
+  await tipo(page, 'Anão');
+  await botao(page, 'Usar Plutão').click();
+  await levar(page, 'distancia', distancia(39));
+  await expect.poll(() => dado(page, 'forma')).toBe('redondo');
+  await botao(page, 'Criar planeta').click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('anao.png') });
+  await botao(page, 'Ver sistema').click();
+  expect(await planetas(page)).toBe(2);
+
+  await page.waitForTimeout(600);
+  await salvo(page);
+  await reabrir(page);
+  expect(await planetas(page)).toBe(2);
+  await expect(page.locator('[data-lua]')).toHaveCount(1);
+});
+
+test('cinturões, cometas e marés', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await ateAsPlacas(page);
+  await botao(page, 'Ver sistema').click();
+
+  // O cinturão nasce no lugar do principal, longe da Terra, e Corrigir o tira de perto dela.
+  await botao(page, 'Adicionar cinturão').click();
+  await expect(page.locator('[data-cinturoes="1"]')).toBeVisible();
+  await expect(page.locator('[data-aviso-pequeno]')).toHaveCount(0);
+  const posicao = (ua: number, [a, b]: [number, number]) => Math.round((1000 * Math.log(ua / a)) / Math.log(b / a));
+  await levar(page, 'cinturao-interno', posicao(0.8, [0.03, 500]));
+  await expect(page.locator('[data-aviso-pequeno="espalha"]')).toContainText('Planeta 1');
+  await botao(page, 'Encolher para a parte livre').click();
+  await expect(page.locator('[data-aviso-pequeno]')).toHaveCount(0);
+
+  // O primeiro cometa é como o Halley: tem cauda e cruza a órbita da Terra.
+  await botao(page, 'Adicionar cometa').click();
+  await expect(page.locator('[data-cometas="1"]')).toBeVisible();
+  await expect(page.locator('[data-cauda="sim"]')).toBeVisible();
+  await expect(page.locator('[data-aviso-pequeno="cruza"]')).toContainText('Planeta 1');
+  await botao(page, 'Pausar').click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('cinturao-e-cometa.png') });
+  await botao(page, 'Continuar').click();
+  const quadros = await quadrosPorSegundo(page);
+  console.log(JSON.stringify({ quadrosComCinturaoECometa: quadros }));
+  expect(quadros).toBeGreaterThanOrEqual(30);
+  await levar(page, 'cometa-periastro', posicao(40, [0.005, 100]));
+  await expect(page.locator('[data-cauda="nao"]')).toBeVisible();
+  await botao(page, 'Desfazer').first().click();
+  await expect(page.locator('[data-cauda="sim"]')).toBeVisible();
+
+  // Marés: só o Sol, e depois um satélite perto.
+  await abrirPlaneta(page);
+  await aba(page, 'Planeta').click();
+  expect(Number(await dado(page, 'mares'))).toBeCloseTo(0.16, 1);
+  await botao(page, 'Adicionar satélite').click();
+  await botao(page, 'Criar satélite').click();
+  await botao(page, 'Ver Planeta 1').click();
+  await aba(page, 'Planeta').click();
+  await expect.poll(async () => Number(await dado(page, 'mares'))).toBeGreaterThan(1);
+  await expect(page.locator('[data-partes-da-mare]')).toContainText('Planeta 1 I');
+
+  await page.waitForTimeout(600);
+  await salvo(page);
+  await reabrir(page);
+  await expect(page.locator('[data-cinturoes="1"]')).toBeVisible();
+  await expect(page.locator('[data-cometas="1"]')).toBeVisible();
+});
+
+test('duas e três estrelas, anã branca e buraco negro', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const companheira = (letra: string) => page.locator(`[data-companheira="${letra}"]`);
+  const tipoDela = (letra: string, nome: string) => companheira(letra).getByRole('radio', { name: nome, exact: true }).check({ force: true });
+
+  // Uma companheira tão perto e tão alongada que encosta: aviso grave, e o Corrigir a afasta.
+  await botao(page, 'Adicionar estrela').click();
+  await expect(companheira('B')).toBeVisible();
+  await levar(page, 'alongamento-B', 1000);
+  await levar(page, 'distancia-B', 0);
+  await expect(companheira('B').locator('[data-aviso-estrelas="tocam"]')).toBeVisible();
+  await companheira('B').getByRole('button', { name: 'Afastar até ficar estável' }).click();
+  // Sem o grave; perto assim, as duas ainda trocam matéria, e isso fica como aviso.
+  await expect(companheira('B').locator('[data-aviso-estrelas="tocam"]')).toHaveCount(0);
+  await expect(companheira('B').locator('[data-aviso-estrelas="trocam"]')).toBeVisible();
+  await levar(page, 'alongamento-B', 200);
+  await levar(page, 'distancia-B', 233); // 0,5 UA
+  await expect(companheira('B').locator('[data-aviso-estrelas]')).toHaveCount(0);
+  await tipoDela('B', 'Anã branca');
+  await expect(companheira('B').locator('[data-dados-da-companheira="B"]')).toContainText('anã branca');
+  await tipoDela('B', 'Buraco negro');
+  await expect(companheira('B').locator('[data-dados-da-companheira="B"]')).toContainText('Buraco negro');
+
+  // A terceira, perto do par, seria expulsa; o Corrigir a leva para longe.
+  await botao(page, 'Adicionar estrela').click();
+  await expect(companheira('C')).toBeVisible();
+  await levar(page, 'distancia-C', 0);
+  await expect(companheira('C').locator('[data-aviso-estrelas]').first()).toBeVisible();
+  await companheira('C').getByRole('button', { name: 'Afastar até ficar estável' }).click();
+  await expect(companheira('C').locator('[data-aviso-estrelas]')).toHaveCount(0);
+  // Bem longe, para sobrar lugar em volta do par.
+  await levar(page, 'distancia-C', 900);
+  await page.screenshot({ path: info.outputPath('tres-estrelas-painel.png') });
+
+  // Um planeta em volta do par A e B fica perto demais das duas, até o Corrigir.
+  await novoPlaneta(page);
+  await tipo(page, 'Par A e B');
+  await expect(page.locator('[data-aviso="orbita"]')).toBeVisible();
+  await page.locator('[data-aviso="orbita"]').getByRole('button').click();
+  await expect(page.locator('[data-aviso="orbita"]')).toHaveCount(0);
+  await botao(page, 'Criar planeta').click();
+  await botao(page, 'Ver sistema').click();
+  await expect(page.locator('[data-estrelas]')).toContainText('Buraco negro');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('tres-estrelas.png') });
+  const quadros = await quadrosPorSegundo(page);
+  console.log(JSON.stringify({ quadrosComTresEstrelas: quadros }));
+  expect(quadros).toBeGreaterThanOrEqual(30);
+
+  await page.waitForTimeout(600);
+  await salvo(page);
+  await reabrir(page);
+  await expect(page.locator('[data-estrelas]')).toContainText('Buraco negro');
+  expect(await planetas(page)).toBe(1);
+});
+
 test.describe('galáxia e tela inicial', () => {
   const sistemas = (page: Page) => page.locator('[data-sistemas]').getAttribute('data-sistemas').then(Number);
   const galaxias = (page: Page) => page.locator('[data-galaxias]').getAttribute('data-galaxias').then(Number);

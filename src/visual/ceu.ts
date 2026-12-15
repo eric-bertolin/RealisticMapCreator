@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { criarSorteio } from '../nucleo/sorteio';
+import { fragmentoDoCeu, verticeDoCeu } from './sombreadores';
 
-/** Estrelas do fundo. */
-export function criarCeu(): THREE.Points {
+export type Ceu = THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+/** Tamanho dos pontos, em pixels da tela. */
+const TAMANHO = 1.6;
+
+/**
+ * Estrelas do fundo. Com `lente`, o céu passa a ter também a segunda imagem de cada estrela, desenhada por `imagemDeDentro`.
+ */
+export function criarCeu(): Ceu {
   const s = criarSorteio('ceu', 'estrelas');
   const total = 2500;
   const lugar = new Float32Array(total * 3), cor = new Float32Array(total * 3);
@@ -15,7 +22,22 @@ export function criarCeu(): THREE.Points {
   const forma = new THREE.BufferGeometry();
   forma.setAttribute('position', new THREE.BufferAttribute(lugar, 3));
   forma.setAttribute('color', new THREE.BufferAttribute(cor, 3));
-  return new THREE.Points(forma, new THREE.PointsMaterial({
-    size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false,
+  return new THREE.Points(forma, new THREE.ShaderMaterial({
+    vertexShader: verticeDoCeu, fragmentShader: fragmentoDoCeu, depthWrite: false,
+    uniforms: { lente: { value: new THREE.Vector3() }, sombra: { value: 0 }, aspecto: { value: 1 }, imagem: { value: 1 }, tamanho: { value: TAMANHO * Math.min(globalThis.devicePixelRatio ?? 1, 2) } },
   }));
+}
+
+/** As imagens de dentro do anel de Einstein: os mesmos pontos, com os mesmos números, do outro lado da lente. */
+export function imagemDeDentro(ceu: Ceu): Ceu {
+  const u = ceu.material.uniforms, outra = new THREE.Points(ceu.geometry, ceu.material.clone());
+  outra.material.uniforms = { ...u, imagem: { value: -1 } };
+  outra.visible = false;
+  return outra;
+}
+
+/** Tamanho dos pontos e proporção da tela. */
+export function medirCeu(ceu: Ceu, aspecto: number, pixels: number): void {
+  ceu.material.uniforms.aspecto!.value = aspecto;
+  ceu.material.uniforms.tamanho!.value = TAMANHO * pixels;
 }

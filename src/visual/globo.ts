@@ -13,8 +13,11 @@ import { Fitas } from './fitas';
 import { tracarLinhas } from './linhas';
 import { CAMADAS, LARGURA_DA_PALETA, montarPaleta, type Camada } from './paletas';
 import { Setas } from './setas';
+import type { Aneis } from '../nucleo/astros';
+import { medirAnel, uniformesDaAparencia, uniformesDoAnel, vestir, type Aparencia } from './corpos';
 import {
-  fragmentoDaCoroa, fragmentoDaEstrela, fragmentoDoGlobo, fragmentoDoHalo, fragmentoDoMapa, verticeDaEstrela, verticeDoGlobo, verticeDoHalo, verticeDoMapa,
+  fragmentoDaCoroa, fragmentoDaEstrela, fragmentoDoAnel, fragmentoDoAstro, fragmentoDoGlobo, fragmentoDoHalo, fragmentoDoMapa,
+  verticeDaEstrela, verticeDoAnel, verticeDoAstro, verticeDoGlobo, verticeDoHalo, verticeDoMapa,
 } from './sombreadores';
 
 const RAIO_DA_TERRA_M = 6_371_000;
@@ -40,7 +43,20 @@ export interface DesenhoNaTela {
   continentes: Continentes | null;
 }
 
-export type Cena = 'estrela' | 'previa' | 'desenho' | 'relevo';
+/** `corpo`: gasoso ou anão, que não têm relevo nem desenho. */
+export type Cena = 'estrela' | 'previa' | 'desenho' | 'relevo' | 'corpo';
+
+/** Um satélite em volta do planeta aberto. Na tela, a distância e o tamanho são ajustados para caber. */
+export interface LuaNaTela { id: string; raio: number; distancia: number; excentricidade: number; posicao: number; aparencia: Aparencia }
+export interface Arredores {
+  /** Raio do planeta, em relação à Terra, e a semente da aparência dos anéis. */
+  raio: number;
+  semente: number;
+  aneis: Aneis | null;
+  luas: readonly LuaNaTela[];
+}
+/** Uma volta do satélite mais próximo, em segundos, enquanto o globo gira. */
+const VOLTA_DA_PRIMEIRA_LUA = 20;
 
 /** O que os dados do planeta mudam na aparência dele. */
 export interface MundoNaTela extends CondicoesDoPlaneta {
@@ -92,6 +108,14 @@ export class Globo {
     seco: { value: false }, porDia: { value: false }, faixas: { value: new Float32Array(FAIXAS_DA_ESTIMATIVA) },
   };
   #raioDoPlaneta = 1;
+  /** Gasoso ou anão, no lugar das faces do globo. */
+  #corpo: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  #comCorpo = false;
+  /** Anéis e satélites, que ficam no plano do equador, sem girar com o planeta. */
+  #arredores = new THREE.Group();
+  #anel: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
+  #luas: { bola: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>; lua: LuaNaTela; raio: number; periodo: number; fase: number }[] = [];
+  #esferaDaLua = new THREE.SphereGeometry(1, 48, 24);
   #cenaDaEstrela = new THREE.Scene();
   #estrela: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   #coroa: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
@@ -192,7 +216,18 @@ export class Globo {
     this.#ventos = fitas([0.95, 0.97, 1], undefined, 0.8);
     this.#correntes = fitas([0.95, 0.22, 0.08], [0.1, 0.5, 1], 0.9); // quente e fria
     this.#planeta.add(halo, this.#traco.malha, this.#setas.malha);
-    this.#cena.add(this.#planeta, criarCeu());
+    this.#corpo = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), this.#materialDoAstro());
+    this.#corpo.visible = false;
+    this.#planeta.add(this.#corpo);
+    this.#anel = new THREE.Mesh(new THREE.RingGeometry(1, 2, 192, 1), new THREE.ShaderMaterial({
+      vertexShader: verticeDoAnel, fragmentShader: fragmentoDoAnel, uniforms: { ...uniformesDoAnel(), cor: this.#mundo.corDaLuz },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.#anel.rotation.x = -Math.PI / 2;
+    this.#anel.visible = false;
+    this.#arredores.add(this.#anel);
+    this.#arredores.rotation.order = 'ZYX';
+    this.#cena.add(this.#planeta, this.#arredores, criarCeu());
 
     this.#ouvir(tela); // antes do controle da câmera, para decidir quem recebe o toque
     this.#controles = new OrbitControls(this.#camera, tela);
@@ -274,9 +309,61 @@ export class Globo {
     this.#desenhoMudou = true;
   }
 
-  /** O que aparece: a estrela, a prévia do planeta, o desenho em uma esfera lisa ou o relevo. */
+  /** O que aparece: a estrela, a prévia do planeta, o desenho em uma esfera lisa, o relevo ou um gasoso ou anão. */
   set cena(qual: Cena) { this.#qual = qual; this.#atualizarModo(); }
-  get #desenhando(): boolean { return this.#qual !== 'relevo'; }
+  get #desenhando(): boolean { return this.#qual !== 'relevo' && this.#qual !== 'corpo'; }
+
+  #materialDoAstro(): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      vertexShader: verticeDoAstro, fragmentShader: fragmentoDoAstro,
+      uniforms: {
+        ...uniformesDaAparencia(), cor: this.#mundo.corDaLuz, estrela: { value: SOL.clone().multiplyScalar(1000) }, estado: { value: 0 }, media: { value: 15 },
+        mapa: { value: null }, comMapa: { value: false },
+      },
+    });
+  }
+
+  /** Aparência de um gasoso ou anão, mostrada na cena `corpo`. */
+  mostrarCorpo(a: Aparencia | null): void {
+    this.#comCorpo = a !== null;
+    vestir(this.#corpo.material.uniforms as unknown as ReturnType<typeof uniformesDaAparencia>, a);
+    this.#atualizarModo();
+  }
+
+  /** Anéis e satélites do planeta aberto. */
+  mostrarArredores(a: Arredores | null): void {
+    const aneis = a?.aneis;
+    this.#anel.visible = !!aneis;
+    if (aneis) {
+      this.#anel.geometry.dispose();
+      this.#anel.geometry = new THREE.RingGeometry(aneis.interno, aneis.externo, 192, 1);
+      medirAnel(this.#anel.material.uniforms as unknown as ReturnType<typeof uniformesDoAnel>, aneis, a.semente);
+    }
+    for (const l of this.#luas) { this.#arredores.remove(l.bola); l.bola.material.dispose(); }
+    const luas = [...(a?.luas ?? [])].sort((x, y) => x.distancia - y.distancia), primeiro = Math.max(2, (aneis?.externo ?? 0) + 0.5);
+    this.#luas = luas.map((lua, i) => {
+      const bola = new THREE.Mesh(this.#esferaDaLua, this.#materialDoAstro());
+      vestir(bola.material.uniforms as unknown as ReturnType<typeof uniformesDaAparencia>, lua.aparencia);
+      bola.scale.setScalar(THREE.MathUtils.clamp(lua.raio / (a!.raio || 1), 0.03, 0.3));
+      this.#arredores.add(bola);
+      const periodo = VOLTA_DA_PRIMEIRA_LUA * (lua.distancia / luas[0]!.distancia) ** 1.5;
+      return { bola, lua, raio: primeiro + 0.9 * i, periodo, fase: lua.posicao / 360 };
+    });
+    this.#colocarLuas(0);
+    this.#atualizarModo();
+  }
+
+  #colocarLuas(passou: number): void {
+    for (const l of this.#luas) {
+      l.fase = (l.fase + passou / l.periodo) % 1;
+      const e = Math.min(0.6, l.lua.excentricidade), E = anomaliaSimples(2 * Math.PI * l.fase, e);
+      const x = l.raio * (Math.cos(E) - e), y = l.raio * Math.sqrt(1 - e * e) * Math.sin(E);
+      l.bola.position.set(x, 0, -y);
+      (l.bola.material.uniforms.estrela!.value as THREE.Vector3).copy(this.#luz.sol.value).multiplyScalar(1000);
+    }
+    (this.#anel.material.uniforms.estrela!.value as THREE.Vector3).copy(this.#luz.sol.value).multiplyScalar(1000);
+    this.#anel.material.uniforms.raioDoPlaneta!.value = 1;
+  }
 
   mostrarEstrela(e: DadosDaEstrela): void {
     // Escala reduzida, para a menor e a maior estrela caberem na tela.
@@ -302,6 +389,7 @@ export class Globo {
     this.#luz.queda.value = (CLIMA.quedaPorKm * m.gravidade) / 1000;
     this.#raioDoPlaneta = m.raio;
     this.#planeta.rotation.z = THREE.MathUtils.degToRad(-m.inclinacao);
+    this.#arredores.rotation.z = this.#planeta.rotation.z;
     this.#atualizarModo();
   }
   set comPlacas(sim: boolean) { this.#comPlacas = sim; this.#atualizarModo(); }
@@ -417,7 +505,12 @@ export class Globo {
 
   #atualizarModo(): void {
     this.#mudou = true;
-    const desenhando = this.#desenhando, previa = this.#qual === 'previa';
+    const desenhando = this.#desenhando, previa = this.#qual === 'previa', corpo = this.#qual === 'corpo' && this.#comCorpo;
+    // O gasoso ou anão aparece no lugar das faces; anéis e satélites ficam fora do desenho e do mapa plano.
+    this.#corpo.visible = corpo;
+    for (const face of this.#planeta.children.slice(0, 6)) face.visible = !corpo;
+    this.#arredores.visible = !this.#emMapa && (this.#qual === 'previa' || this.#qual === 'relevo' || this.#qual === 'corpo');
+    this.#planeta.children[6]!.visible = !corpo; // o halo do ar
     for (const material of [...this.#faces, this.#mapa]) {
       const defines: Record<string, string> = {};
       if (desenhando) defines[previa ? 'PREVIA' : 'DESENHANDO'] = '';
@@ -540,7 +633,11 @@ export class Globo {
   #quadro(agora: number): void {
     const passou = Math.min(0.1, (agora - this.#ultimo) / 1000);
     this.#ultimo = agora;
-    if (this.girando && !this.#vista.plano.value) { this.#planeta.rotation.y += passou * GIRO_POR_SEGUNDO; this.#mudou = true; }
+    if (this.girando && !this.#vista.plano.value) {
+      this.#planeta.rotation.y += passou * GIRO_POR_SEGUNDO;
+      if (this.#luas.length && this.#arredores.visible) this.#colocarLuas(passou);
+      this.#mudou = true;
+    }
     this.#controles.update();
     this.#medir(agora);
     const { value: mes } = this.#modo.mes;
@@ -553,6 +650,8 @@ export class Globo {
     if (this.#luz.luzTotal.value) sol.set(-0.55, 0.6, 1).normalize().applyQuaternion(this.#camera.quaternion);
     else if (this.#mundo.porDia.value) sol.set(1, 0, 0).applyEuler(this.#planeta.rotation); // a pino em 0° N, 0° L
     else sol.copy(SOL);
+    (this.#corpo.material.uniforms.estrela!.value as THREE.Vector3).copy(sol).multiplyScalar(1000);
+    if (this.#arredores.visible) this.#colocarLuas(0);
     const plano = this.#vista.plano.value;
     // De longe os rios afinam; de perto, engrossam.
     this.#rios.escala = plano ? THREE.MathUtils.clamp(this.#pixelsPorRadiano / 900, 0.3, 2)
@@ -568,4 +667,11 @@ export class Globo {
       this.#quadros = 0;
     }
   }
+}
+
+/** Equação de Kepler, poucas voltas: só para a tela. */
+function anomaliaSimples(m: number, e: number): number {
+  let E = m;
+  for (let i = 0; i < 6; i++) E -= (E - e * Math.sin(E) - m) / (1 - e * Math.cos(E));
+  return E;
 }

@@ -13,9 +13,9 @@ function exemplo() {
   const blocos: Blocos = new Map();
   const save = criarSave('Galáxia de teste');
   save.sistemas.push({
-    id: 's', nome: 'Sistema', lugar: [0.2, -0.4], estrela: { massa: 0.8, idade: 6, metais: 0.1, criada: true }, momentoMa: 10, planetas: [{
+    id: 's', nome: 'Sistema', lugar: [0.2, -0.4], estrela: { massa: 0.8, idade: 6, metais: 0.1, criada: true }, momentoMa: 10, cinturoes: [], cometas: [], planetas: [{
       id: 'p', nome: 'Planeta', semente: 'abc', versaoDosCalculos: VERSAO_DOS_CALCULOS, momentoMa: 10, gerado: true, refazerAte: null,
-      corpo: { ...TERRA_DE_HOJE, massa: 2, criado: true }, orbita: ORBITA_PLANA,
+      corpo: { ...TERRA_DE_HOJE, massa: 2, criado: true }, orbita: ORBITA_PLANA, centro: null, aneis: null,
       desenho: {
         n: 4, crostaUnica: false, quantidadeDePlacas: 8, agua: 1, ilhas: true, giros: [[0, 4, 0]],
         placas: adicionarBloco(blocos, new Uint8Array(96)), continentes: adicionarBloco(blocos, new Uint8Array(96).fill(1)),
@@ -113,6 +113,34 @@ describe('arquivo do save', () => {
     const { antes, depois } = abrir(true);
     expect(depois).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO, galaxia: VIA_LACTEA, sistemas: [{ ...antes.sistemas[0], lugar: LUGAR_DO_SOL }] });
     expect(abrir(false).depois.sistemas).toEqual([]); // a estrela era só a prévia
+  });
+
+  it('abre um save da versão 6, que não tinha satélites nem anéis', () => {
+    const { save, blocos } = exemplo(), antes = structuredClone(save);
+    save.versaoDoFormato = 6;
+    for (const p of save.sistemas[0]!.planetas) { delete (p as Partial<typeof p>).centro; delete (p as Partial<typeof p>).aneis; }
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO });
+  });
+
+  it('abre um save da versão 7, que não tinha cinturões nem cometas', () => {
+    const { save, blocos } = exemplo(), antes = structuredClone(save);
+    save.versaoDoFormato = 7;
+    for (const s of save.sistemas) { delete (s as Partial<typeof s>).cinturoes; delete (s as Partial<typeof s>).cometas; }
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual({ ...antes, versaoDoFormato: VERSAO_DO_FORMATO });
+  });
+
+  it('guarda cinturões e cometas', () => {
+    const { save, blocos } = exemplo(), s = save.sistemas[0]!;
+    s.cinturoes.push({ id: 'c', nome: 'Cinturão', interno: 2.2, externo: 3.3, massa: 4e-4, gelo: 0.1, espessura: 8 });
+    s.cometas.push({ id: 'h', nome: 'Halley', periastro: 0.586, afastamento: 35.1, raio: 5.5, orbita: { ...ORBITA_PLANA, plano: 162 } });
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual(save);
+  });
+
+  it('guarda satélites e anéis', () => {
+    const { save, blocos } = exemplo(), [p] = save.sistemas[0]!.planetas;
+    save.sistemas[0]!.planetas.push({ ...structuredClone(p!), id: 'l', nome: 'Lua', centro: 'p', desenho: null, historico: [], gerado: false });
+    p!.aneis = { interno: 1.2, externo: 2.1, gelo: 0.9, densidade: 0.6 };
+    expect(deArquivo(paraArquivo(save, blocos)).save).toEqual(save);
   });
 
   it('guarda a aparência da galáxia', () => {

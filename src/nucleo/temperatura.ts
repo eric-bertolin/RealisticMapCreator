@@ -120,7 +120,7 @@ export function* calcularTemperatura(o: EntradaDaTemperatura): Tarefa<Float32Arr
         const altas = c.travada ? nuvensAltas * (1 - f * geloTerra - (1 - f) * geloMar) : 0;
         const entra = luz > 0
           ? luzMaxima * luz * (1 - altas * CLIMA.nuvemEspessa - (1 - altas) * radiacao.refletir(nivelDoMar + KELVIN, angulo, chao)) : 0;
-        const sai = emitido - (CLIMA.calorPresoPorNuvens * nuvens) / CLIMA.nuvensMedias - c.metano
+        const sai = emitido - (CLIMA.calorPresoPorNuvens * nuvens) / CLIMA.nuvensMedias - c.metano - c.mare
           + CLIMA.ajusteDoCalor + CLIMA.ajustePorGrau * nivelDoMar;
         const inercia = f * (geloTerra * (noAlto > -10 && noAlto < 0 ? calorGelo : calorTerra) + (1 - geloTerra) * calorTerra)
           + (1 - f) * (geloMar * (nivelDoMar > -10 ? calorGelo : calorTerra) + (1 - geloMar) * calorMar);

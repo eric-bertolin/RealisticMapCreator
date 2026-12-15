@@ -149,6 +149,8 @@ export interface CondicoesDoPlaneta {
   metano: number;
   /** Neblina de metano, de 0 (ar limpo) a 1 (espessa). */
   nevoa: number;
+  /** Calor de maré que sai do chão, em W/m². Só em satélites. */
+  mare: number;
   /** Em relação à Terra. */
   gravidade: number;
   raio: number;
@@ -156,7 +158,7 @@ export interface CondicoesDoPlaneta {
 
 export const TERRA: CondicoesDoPlaneta = {
   luz: 1361, corDaEstrela: 5772, ano: 1, excentricidade: 0, inclinacao: 23.44, rotacao: 1, travada: false,
-  pressao: 1, co2: 4.2e-4, metano: 0, nevoa: 0, gravidade: 1, raio: 1,
+  pressao: 1, co2: 4.2e-4, metano: 0, nevoa: 0, mare: 0, gravidade: 1, raio: 1,
 };
 
 /** Órbitas e estabilidade. Detalhes na nota da etapa 2, seção 4. */
@@ -221,6 +223,49 @@ export const ESTRELA = {
   faseAtiva: [[0.18, 3.1], [0.3, 1.3], [0.5, 0.5], [0.8, 0.1]],
   /** Escolha: partes da luz em raios X acima das quais as erupções são médias e fortes. */
   erupcoesMedias: 3e-5, erupcoesFortes: 3e-4,
+} as const;
+
+/** Restos de estrelas. Detalhes em "Valores usados na entrega (c) da parte 8", na nota da etapa 2. */
+export const RESTO = {
+  /** Massa da anã branca pela da estrela que a formou: [até esta massa, a, b], M = a·M₀ + b (Cummings et al., 2018, eq. 4 a 6, com MIST). */
+  anaBranca: [[2.85, 0.08, 0.489], [3.6, 0.187, 0.184], [7.2, 0.107, 0.471]],
+  /** Menor estrela da faixa medida. */
+  origemMinima: 0.83,
+  /** R = 0,0112 R☉ · √((M/Mch)^(−2/3) − (M/Mch)^(2/3)) (Nauenberg, 1972, com μe = 2). */
+  raioDaAnaBranca: 0.0112, chandrasekhar: 1.44,
+  /**
+   * Resfriamento: tempo ∝ M^(5/7) · L^(−5/7) (lei de Mestel, em Winget e Kepler, 2008). A constante sai de Sirius B:
+   * 1,018 M☉, 0,008098 R☉ e 25 369 K (Bond et al., 2017), esfriando há 124 Ma (Liebert et al., 2005).
+   */
+  siriusB: { massa: 1.018, raio: 0.008098, temperatura: 25_369, resfriamento: 0.124 },
+  /** Escolha: antes disso a lei de Mestel não vale, porque o núcleo ainda perde calor por neutrinos. Em bilhões de anos. */
+  resfriamentoMinimo: 0.01,
+  /** Estrela de nêutrons: raio de 12 km, e a mais pesada fica entre 2,2 e 2,3 M☉ (nota da etapa 2). Escolha: a mais leve, 1,1. */
+  neutrons: { raio: 12 / 695_700, minima: 1.1, maxima: 2.2 },
+  /**
+   * Buraco negro: raio de Schwarzschild, 2GM/c², de 2,953 km por massa solar; última órbita estável em 3 desses raios;
+   * sombra em 3√3/2 deles. Escolha: de 3 a 100 massas solares.
+   */
+  raioPorMassa: 2.953 / 695_700, ultimaOrbita: 3, sombra: 2.598, buracoMinimo: 3, buracoMaximo: 100,
+  /** Escolha: menor idade de um sistema com um resto, em bilhões de anos. A estrela de 7,2 M☉ vive 0,02. */
+  idadeMinima: 0.05,
+} as const;
+
+/** Sistemas com 2 ou 3 estrelas. A segunda gira em volta da primeira, e a terceira, em volta do par. */
+export const ESTRELAS = {
+  /** Planeta em volta de uma estrela do par: a < a_par · (0,464 − 0,380μ − 0,631e + 0,586μe + 0,150e² − 0,198μe²) (Holman e Wiegert, 1999). */
+  emUma: [0.464, -0.38, -0.631, 0.586, 0.15, -0.198],
+  /** Em volta do par: a > a_par · (1,60 + 5,10e − 2,22e² + 4,12μ − 4,27eμ − 5,09μ² + 4,61e²μ²). */
+  emVolta: [1.6, 5.1, -2.22, 4.12, -4.27, -5.09, 4.61],
+  /**
+   * Três estrelas: a_fora / a_dentro > 2,8/(1 − e) · [(1 + q)(1 + e)/√(1 − e)]^(2/5) · (1 − 0,3 · i/180°), com q = m₃/(m₁ + m₂)
+   * (Mardling e Aarseth, 2001, como em Toonen et al., 2016, eq. 23).
+   */
+  tripla: 2.8, triplaPorInclinacao: 0.3,
+  /** Lóbulo de Roche: r/a = 0,49q^(2/3) / (0,6q^(2/3) + ln(1 + q^(1/3))) (Eggleton, 1983). */
+  lobulo: [0.49, 0.6],
+  /** Escolhas: limites da órbita de uma companheira, em UA, e onde a segunda e a terceira nascem. */
+  distanciaMinima: 0.02, distanciaMaxima: 20_000, excentricidadeMaxima: 0.9, segunda: 30, terceira: 600,
 } as const;
 
 /**
@@ -420,4 +465,102 @@ export const GALAXIA = {
   diferencaNotavel: 0.3, variacao: 0.15,
   /** Escolha: limites dos controles. Raio em kpc. */
   raio: [2, 60], faixaDeMetais: [-1.5, 0.4],
+} as const;
+
+/** Gigantes gasosos, planetas anões, satélites e anéis. Detalhes na nota da etapa 4, parte 8. */
+export const GASOSO = {
+  /** Massas, em massas da Terra: de um mini-Netuno até 13 de Júpiter, onde começam as anãs marrons (queima de deutério). */
+  massaMinima: 2, massaMaxima: 4000,
+  /**
+   * Raio em raios da Terra. Escolha: passa por Netuno, Saturno e Júpiter, ligados em linha reta no gráfico em escala log;
+   * abaixo de Netuno e acima de Júpiter, as inclinações de Chen e Kipping (2017, tabela 1): 0,589 e −0,044.
+   * A fórmula média deles daria a Júpiter 13,7 raios da Terra, porque mistura gigantes quentes e inchados.
+   */
+  pontos: [[17.15, 3.883], [95.16, 9.449], [317.8, 11.21]] as readonly (readonly [number, number])[],
+  inclinacaoAbaixo: 0.589, inclinacaoAcima: -0.044,
+  /** Albedo de Bond de Júpiter (Hanel et al., 1981). Escolha: usado em todos, para a temperatura não depender da cor. */
+  albedo: 0.343,
+  /**
+   * Cor pela temperatura de equilíbrio, em K (Sudarsky et al., 2000): até 150 nuvens de amônia; perto de 250, de água;
+   * acima de 350, sem nuvens; de 900 a 1500, escuro; acima de 1500, nuvens de silicato. Escolha: a divisa entre amônia e água.
+   */
+  classes: { amonia: 200, agua: 350, limpo: 900, escuro: 1500 },
+  /** Escolha: frios e pequenos ficam azuis pelo metano, como Urano e Netuno. */
+  gigantesDeGeloAbaixoDe: { massa: 50, temperatura: 90 },
+  /**
+   * Faixas: largura pela escala de Rhines, π·√(2U/β), com β = 2Ω/R no equador, o que dá cerca de √(RΩ/U) faixas de polo a
+   * polo. A forma vem de Rhines (1975), com fatores que mudam entre autores. Escolha: o vento U, de 30 m/s em Júpiter, cresce
+   * no frio (Saturno e Netuno têm ventos mais fortes) e nos muito quentes, que têm ventos de km/s (Showman et al., 2010).
+   */
+  ventoDeJupiter: 30, temperaturaDeJupiter: 110, ventoMinimo: 10, ventoMaximo: 3000,
+  /** Maré: k₂/Q de Júpiter (Lainey et al., 2009). */
+  k2PorQ: 1.1e-5,
+} as const;
+
+export const ANAO = {
+  /** Massas, em massas da Terra: de uma lua pequena como Fobos até perto de Mercúrio. */
+  massaMinima: 1e-9, massaMaxima: 0.05,
+  /** Densidade, em g/cm³. Escolha: rocha como a crosta e gelo de água. Plutão (1,85) fica perto de 60% de gelo. */
+  densidadeDaRocha: 3, densidadeDoGelo: 0.94, densidadeDaTerra: 5.514,
+  /** Raio a partir do qual o astro fica redondo, em km (Lineweaver e Norman, 2010). */
+  redondoDeRocha: 300, redondoDeGelo: 200,
+} as const;
+
+export const SATELITE = {
+  /** Satélite estável até 0,4895 · r_Hill · (1 − 1,0305e_planeta − 0,2738e_satélite) (Domingos et al., 2006, órbita no sentido do giro). */
+  limite: 0.4895, porPlaneta: 1.0305, porSatelite: 0.2738,
+  /** Escolha: alongamento máximo. A fórmula do calor de maré vale até cerca de 0,1 (Heller e Barnes, 2013). */
+  excentricidadeMaxima: 0.5,
+  /** Calor de maré com o fluxo de Io, em W/m²: vulcões no planeta inteiro (Barnes et al., 2009). */
+  fluxoDeIo: 2,
+  /** Escolha: acima disto, o calor de maré aparece como aviso. A Terra perde cerca de 0,09 W/m² de calor interno. */
+  fluxoNotavel: 0.2,
+  /**
+   * k₂/Q de Io (Lainey et al., 2009), o único medido em um satélite aquecido por maré. Escolha: vale para todo satélite
+   * de rocha ou gelo, então o calor dos mais frios sai maior que o real (o da Lua seria cerca de 20 vezes menor).
+   */
+  k2PorQ: 0.015,
+} as const;
+
+export const ANEL = {
+  /** Densidade das partículas, em g/cm³. Escolha: gelo de água e rocha. */
+  densidadeDoGelo: 0.92, densidadeDaRocha: 3,
+  /** Escolha: o anel começa um pouco acima das nuvens ou do chão, em raios do planeta. */
+  internoMinimo: 1.05, externoMaximo: 4,
+} as const;
+
+export const CINTURAO = {
+  /** Faixa limpa por um planeta: de a·(1 − 1,17μ^0,28) até a·(1 + 1,76μ^0,31), com μ = massa do planeta / da estrela (Morrison e Malhotra, 2015). */
+  limpaDentro: 1.17, expoenteDentro: 0.28, limpaFora: 1.76, expoenteFora: 0.31,
+  /** Cinturão principal do Sol, em UA. Escolha: em outras estrelas, × √L, para ficar na mesma temperatura. */
+  principal: [2.2, 3.3],
+  /** Massa do cinturão principal, cerca de 3% da Lua, em massas da Terra. Escolha: de um cinturão ralo até uma massa da Terra. */
+  massaPrincipal: 4e-4, massaMinima: 1e-6, massaMaxima: 1,
+  /** Escolha: inclinação típica dos asteroides, em graus, que dá a espessura do cinturão. */
+  espessuraInicial: 8, espessuraMaxima: 30,
+  /** Escolha: Corrigir só encolhe o cinturão se sobrar ao menos esta parte da distância. */
+  larguraMinima: 0.05,
+  /** Escolha: um cinturão novo que não cabe no lugar do principal vai para fora do último planeta, nestas vezes a borda da faixa dele. */
+  depoisDoUltimo: [1.2, 1.8],
+  /** Escolha: distâncias possíveis das bordas, em UA. */
+  distanciaMinima: 0.03, distanciaMaxima: 500,
+} as const;
+
+export const COMETA = {
+  /** A água do cometa começa a evaporar a cerca de 2,8 UA do Sol; em outras estrelas, × √L (Etapa 2, seção 5). */
+  agua: 2.8,
+  /** Halley: periélio 0,586 UA, afélio 35,1 UA, inclinação 162° (retrógrado). Escolha: raio do núcleo de 5,5 km. */
+  halley: { periastro: 0.586, afastamento: 35.1, plano: 162, raio: 5.5 },
+  /** Escolha: raio do núcleo, em km, e maior afélio, em UA. */
+  raioMinimo: 0.5, raioMaximo: 50, afastamentoMaximo: 1000,
+  /** Escolha: densidade do núcleo em relação à da Terra (cerca de 0,5 g/cm³, como o cometa 67P), para o limite de Roche da estrela. */
+  densidade: 0.09,
+} as const;
+
+export const MARE = {
+  /**
+   * A altura em mar aberto é (m/M) · (R/d)³ · R: 0,36 m para a Lua e 0,16 m para o Sol (Etapa 2, seção 10). Escolha: em quem tem a face
+   * travada na fonte, a maré fica parada, e só varia com o alongamento da órbita, cerca de 3e vezes a altura.
+   */
+  travada: 3,
 } as const;

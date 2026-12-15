@@ -2,9 +2,13 @@
  * O planeta como um todo: tamanho, órbita e ar, o que isso dá ao clima, e as
  * avaliações de vida e de pessoas. Fórmulas e fontes em `constantes.ts`.
  */
-import { AGUA, ESTRELA, HUMANOS, METANO, PLANETA as P, TERRA, ZONA, type CondicoesDoPlaneta } from './constantes';
+import {
+  albedoDoAnao, calorDeMare, densidadeDoAnao, periodoDoSatelite, raioDoAnao, raioDoGasoso, temperaturaDeEquilibrio, type TipoDeCorpo,
+} from './astros';
+import { AGUA, ANAO, ESTRELA, GASOSO, HUMANOS, METANO, PLANETA as P, SATELITE, TERRA, ZONA, type CondicoesDoPlaneta } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
 import { distanciaDaLuz, limiteDeLuz, type DadosDaEstrela, type Estrela } from './estrela';
+import { corDaLuz, hospedeiroValido, luzesEm, massaDoHospedeiro, membrosDe, type Hospedeiro } from './estrelas';
 
 /** Escolhas do usuário. */
 export interface Corpo {
@@ -28,6 +32,25 @@ export interface Corpo {
   readonly argonio: number;
   readonly co2: number;
   readonly metano: number;
+  /** Ausente: rochoso. Gasosos e anões não têm placas, continentes nem clima calculado. */
+  readonly tipo?: Exclude<TipoDeCorpo, 'rochoso'>;
+  /** Parte de gelo de um anão, de 0 a 1. O resto é rocha. */
+  readonly gelo?: number;
+  /** Em volta de quem gira, num sistema com mais de uma estrela. Sem nada, é a primeira. Num satélite, vale o do planeta. */
+  readonly em?: Hospedeiro;
+}
+
+export const tipoDe = (c: Pick<Corpo, 'tipo'>): TipoDeCorpo => c.tipo ?? 'rochoso';
+
+/** O planeta em volta do qual um satélite gira. Distâncias do satélite contam a partir dele. */
+export interface Centro {
+  readonly id: string;
+  /** Em massas da Terra. */
+  readonly massa: number;
+  /** Do planeta até a estrela, em UA. */
+  readonly distancia: number;
+  readonly excentricidade: number;
+  readonly em?: Hospedeiro;
 }
 
 export const TERRA_DE_HOJE: Corpo = {
@@ -54,15 +77,26 @@ export interface DadosDoMundo {
   gravidade: number;
   densidade: number;
   luz: number;
+  /** Temperatura da estrela que representa a luz recebida, em K. Com mais de uma estrela, a média pesada pela luz. */
+  corDaLuz: number;
   /** Em km/s. */
   escape: number;
   /** Em anos da Terra. */
   ano: number;
   /** Tempo até a maré travar a face, em bilhões de anos. */
   tempoParaTravar: number;
+  /** A maré travou a face voltada para quem ele orbita: a estrela ou, num satélite, o planeta. */
   travada: boolean;
-  /** Giro em torno do eixo, em horas. Com a face travada, é igual ao ano. */
+  /** A mesma face fica sempre voltada para a estrela. */
+  faceParaEstrela: boolean;
+  /** Giro em torno do eixo, em horas. Com a face travada, é igual ao ano, ou à volta em torno do planeta. */
   giro: number;
+  /** Alongamento da órbita em volta da estrela: num satélite, o do planeta. */
+  excentricidade: number;
+  /** Calor de maré, em W/m². Só em satélites. */
+  mare: number;
+  /** Temperatura de equilíbrio, sem efeito estufa, em K. */
+  equilibrio: number;
   campo: Campo;
   /** Raios X e ultravioleta que chegam hoje, em relação à Terra. */
   raiosX: number;
@@ -80,26 +114,44 @@ const G = 6.674e-11, M_SOL = 1.989e30, M_TERRA = 5.972e24, R_TERRA = 6.371e6, UA
 const TERRA_SEM_ACERTO = P.raioSemFerro - P.raioPorFerro * P.ferroDaTerra;
 const RAIOS_X_DO_SOL = ESTRELA.raiosXNoInicio * (ESTRELA.idadeDoSol / ESTRELA.faseAtiva.at(-1)![1]) ** -ESTRELA.quedaDosRaiosX;
 
-export function calcularMundo(c: Corpo, estrela: Estrela, e: DadosDaEstrela): DadosDoMundo {
-  const raio = limpar(((P.raioSemFerro - P.raioPorFerro * c.ferro) / TERRA_SEM_ACERTO) * c.massa ** P.expoente);
+/** Raio pelo tipo do corpo, em relação à Terra. */
+export function raioDoCorpo(c: Pick<Corpo, 'massa' | 'ferro' | 'tipo' | 'gelo'>): number {
+  const tipo = tipoDe(c);
+  if (tipo === 'gasoso') return limpar(raioDoGasoso(c.massa));
+  if (tipo === 'anao') return limpar(raioDoAnao(c.massa, c.gelo ?? 0));
+  return limpar(((P.raioSemFerro - P.raioPorFerro * c.ferro) / TERRA_SEM_ACERTO) * c.massa ** P.expoente);
+}
+
+/** Com `centro`, o corpo é um satélite: a distância e o alongamento dele contam a partir do planeta. */
+export function calcularMundo(c: Corpo, estrela: Estrela, e: DadosDaEstrela, centro: Centro | null = null): DadosDoMundo {
+  const tipo = tipoDe(c), raio = raioDoCorpo(c);
   const gravidade = limpar(c.massa / raio ** 2), escape = P.escapeDaTerra * Math.sqrt(c.massa / raio);
-  const ano = limpar(Math.sqrt(c.distancia ** 3 / estrela.massa));
-  // A órbita alongada recebe um pouco mais de luz na média do ano.
-  const luz = limpar(e.luminosidade / c.distancia ** 2 / Math.sqrt(1 - c.excentricidade ** 2));
-  const r = raio * R_TERRA, inicial = (2 * Math.PI) / (P.diaInicialH * 3600);
-  const tempoParaTravar = (inicial * (c.distancia * UA) ** 6 * P.inercia * c.massa * M_TERRA * r ** 2 * P.Q)
-    / (3 * G * (estrela.massa * M_SOL) ** 2 * P.k2 * r ** 5) / GA_S;
+  const longe = centro ?? c, em = hospedeiroValido(estrela, longe.em), massaDaEstrela = massaDoHospedeiro(estrela, em);
+  const ano = limpar(Math.sqrt(longe.distancia ** 3 / massaDaEstrela));
+  // A órbita alongada recebe um pouco mais de luz na média do ano. As outras estrelas somam a delas.
+  // Com companheiras, cada estrela é calculada aqui: `e` pode ser a estrela vista pelo planeta, e não a primeira.
+  const luzes = luzesEm(estrela, em, longe.distancia, longe.excentricidade, membrosDe(estrela, estrela.companheiras?.length ? undefined : e));
+  const luz = limpar(luzes.reduce((s, l) => s + l.luz, 0)), sozinha = luzes.length === 1;
+  const raiosX = sozinha ? luz * e.raiosX : luzes.reduce((s, l) => s + l.luz * l.dados.raiosX, 0);
+  const luzParaRaiosX = sozinha ? luz * e.luminosidade ** P.raiosXPelaLuz : luzes.reduce((s, l) => s + l.luz * l.dados.luminosidade ** P.raiosXPelaLuz, 0);
+  const r = raio * R_TERRA, inicial = (2 * Math.PI) / (P.diaInicialH * 3600), qPorK2 = tipo === 'gasoso' ? 1 / GASOSO.k2PorQ : P.Q / P.k2;
+  const massaDoCentro = centro ? centro.massa * M_TERRA : massaDaEstrela * M_SOL;
+  const tempoParaTravar = (inicial * (c.distancia * UA) ** 6 * P.inercia * c.massa * M_TERRA * r ** 2 * qPorK2)
+    / (3 * G * massaDoCentro ** 2 * r ** 5) / GA_S;
   const travada = c.giro === 'travado' || (c.giro === 'auto' && tempoParaTravar < estrela.idade);
-  const giro = travada ? ano * 365.25 * 24 : c.dia;
+  const giro = !travada ? c.dia : centro ? limpar(periodoDoSatelite(centro.massa, c.distancia)) : ano * 365.25 * 24;
   const vidaDoCampo = P.vidaDoCampo * c.massa;
-  const campo: Campo = c.ferro < P.ferroParaCampo || estrela.idade > vidaDoCampo ? 'nenhum'
+  const campo: Campo = tipo === 'gasoso' ? 'forte' : tipo === 'anao' || c.ferro < P.ferroParaCampo || estrela.idade > vidaDoCampo ? 'nenhum'
     : giro > P.diaDoCampoFraco || estrela.idade > 0.6 * vidaDoCampo ? 'fraco' : 'forte';
+  const mare = centro ? calorDeMare(centro.massa, raio, c.distancia, c.excentricidade, tipo === 'gasoso' ? GASOSO.k2PorQ : SATELITE.k2PorQ) : 0;
+  const albedo = tipo === 'gasoso' ? GASOSO.albedo : tipo === 'anao' ? albedoDoAnao(c.gelo ?? 0) : 0.3;
   const aguenta = P.luzDeMarte * (escape / P.escapeDeMarte) ** 4;
   const nevoa = c.oxigenio > METANO.oxigenioMaximo ? 0 : degrau(METANO.nevoaComeca, METANO.nevoaEspessa, c.metano / c.co2);
   return {
-    raio, gravidade, escape, ano, luz, tempoParaTravar, travada, giro, campo, nevoa,
-    densidade: c.massa / raio ** 3, raiosX: (luz * e.raiosX) / RAIOS_X_DO_SOL,
-    perdaPelaLuz: luz / aguenta, perdaPelosRaiosX: (luz * e.luminosidade ** P.raiosXPelaLuz) / aguenta,
+    raio, gravidade, escape, ano, luz, corDaLuz: corDaLuz(luzes), tempoParaTravar, travada, giro, campo, nevoa, mare,
+    faceParaEstrela: travada && !centro, excentricidade: longe.excentricidade, equilibrio: temperaturaDeEquilibrio(luz, albedo),
+    densidade: tipo === 'anao' ? densidadeDoAnao(c.gelo ?? 0) : c.massa / raio ** 3, raiosX: raiosX / RAIOS_X_DO_SOL,
+    perdaPelaLuz: luz / aguenta, perdaPelosRaiosX: luzParaRaiosX / aguenta,
   };
 }
 
@@ -117,10 +169,10 @@ export function calorDoMetano(parte: number, pressao: number): number {
 }
 
 /** O que o clima, o relevo e os rios recebem. Com o Sol e a Terra de hoje, é igual a `TERRA`. */
-export function condicoesDe(c: Corpo, e: DadosDaEstrela, m: DadosDoMundo): CondicoesDoPlaneta {
+export function condicoesDe(c: Corpo, m: DadosDoMundo): CondicoesDoPlaneta {
   return {
-    luz: limpar(TERRA.luz * m.luz), corDaEstrela: limpar(e.temperatura), ano: m.ano, excentricidade: c.excentricidade,
-    inclinacao: m.travada ? 0 : c.inclinacao, rotacao: limpar(24 / m.giro), travada: m.travada,
+    luz: limpar(TERRA.luz * m.luz), corDaEstrela: limpar(m.corDaLuz), ano: m.ano, excentricidade: m.excentricidade,
+    inclinacao: m.faceParaEstrela ? 0 : c.inclinacao, rotacao: limpar(24 / m.giro), travada: m.faceParaEstrela, mare: limpar(m.mare),
     pressao: c.pressao, co2: c.co2, nevoa: limpar(m.nevoa),
     metano: limpar(calorDoMetano(c.metano, c.pressao) - calorDoMetano(METANO.daTerra, c.pressao)),
     gravidade: m.gravidade, raio: m.raio,
@@ -147,7 +199,8 @@ export interface Motivo<M extends string> { motivo: M; nivel: Nivel }
 
 export type MotivoDaVida =
   | 'estrela' | 'dentroDaEstrela' | 'massaBaixa' | 'massaAlta' | 'retemGas' | 'quente' | 'frio' | 'bordaQuente' | 'bordaFria'
-  | 'ferve' | 'congela' | 'semAr' | 'perdeAr' | 'raiosX' | 'faceTravada' | 'poucaAgua' | 'soMar' | 'orbita' | 'nevoa' | 'crostaUnica';
+  | 'ferve' | 'congela' | 'semAr' | 'perdeAr' | 'raiosX' | 'faceTravada' | 'poucaAgua' | 'soMar' | 'orbita' | 'nevoa' | 'crostaUnica'
+  | 'gasoso' | 'mare' | 'vulcoes';
 
 export interface Situacao {
   corpo: Corpo; estrela: Estrela; dados: DadosDaEstrela; mundo: DadosDoMundo;
@@ -156,6 +209,8 @@ export interface Situacao {
   crostaUnica: boolean;
   /** Nulo enquanto a estimativa não fica pronta. */
   termometro: Termometro | null;
+  /** Só em satélites. */
+  centro?: Centro | null;
 }
 
 /** Limites da zona habitável em luz, conforme a massa do planeta. Entre as massas publicadas, interpola. */
@@ -176,7 +231,10 @@ export function avaliarVida(s: Situacao, estrelaPermite: boolean): { nivel: Nive
   // Nuvens espessas no lado do dia deixam um planeta travado receber até o dobro da luz (Yang et al., 2013).
   const folga = m.travada ? 2 : 1;
   se(!estrelaPermite, 'estrela', 'grave');
-  se(c.distancia * (1 - c.excentricidade) < s.dados.raio * 0.00465 * 1.5, 'dentroDaEstrela', 'grave');
+  if (se(tipoDe(c) === 'gasoso', 'gasoso', 'grave')) return { nivel: 'grave', motivos };
+  const orbita = s.centro ?? c;
+  se(orbita.distancia * (1 - orbita.excentricidade) < s.dados.raio * 0.00465 * 1.5, 'dentroDaEstrela', 'grave');
+  se(m.mare > SATELITE.fluxoDeIo, 'vulcoes', 'grave') || se(m.mare > SATELITE.fluxoNotavel, 'mare');
   se(c.massa < P.massaParaVida, 'massaBaixa', 'grave');
   se(c.massa > P.massaMaximaParaVida, 'massaAlta', 'grave') || se(c.massa > P.massaDosGasosos, 'retemGas');
   se(m.luz > Math.max(zona.venus, zona.interna * folga), 'quente', 'grave') || se(m.luz > zona.interna, 'bordaQuente');
@@ -187,7 +245,7 @@ export function avaliarVida(s: Situacao, estrelaPermite: boolean): { nivel: Nive
     se(agua === 'gelo', 'congela', 'grave');
   }
   if (!se(m.perdaPelaLuz > 1, 'perdeAr', 'grave')) se(m.perdaPelosRaiosX > 1, 'raiosX');
-  se(m.travada, 'faceTravada');
+  se(m.faceParaEstrela, 'faceTravada');
   se(s.agua < 0.15, 'poucaAgua');
   // Com muita água por área, as placas deixam de manter terra seca (Cowan e Abbot, 2014).
   se((s.agua * m.gravidade) / m.raio ** 2 > 0.9 * AGUA.maxima, 'soMar');
@@ -199,12 +257,13 @@ export function avaliarVida(s: Situacao, estrelaPermite: boolean): { nivel: Nive
 
 export type MotivoHumano =
   | 'semAr' | 'poucoOxigenio' | 'muitoOxigenio' | 'co2' | 'nitrogenio' | 'argonio' | 'metano' | 'pressao'
-  | 'gravidade' | 'frio' | 'quente' | 'radiacao' | 'erupcoes' | 'ozonio';
+  | 'gravidade' | 'frio' | 'quente' | 'radiacao' | 'erupcoes' | 'ozonio' | 'semChao';
 
 /** Pessoas viveriam lá? `bom`: sem proteção; `aviso`: com equipamento; `grave`: impossível. */
 export function avaliarHumanos(s: Situacao): { nivel: Nivel; motivos: Motivo<MotivoHumano>[] } {
   const { corpo: c, mundo: m, termometro: t } = s, H = HUMANOS, motivos: Motivo<MotivoHumano>[] = [];
   const se = (condicao: boolean, motivo: MotivoHumano, nivel: Nivel = 'aviso') => { if (condicao) motivos.push({ motivo, nivel }); return condicao; };
+  if (se(tipoDe(c) === 'gasoso', 'semChao', 'grave')) return { nivel: 'grave', motivos };
   const respirada = (parte: number) => Math.max(0, c.pressao - H.vaporNoPulmao) * parte;
   if (!se(c.pressao < H.vaporNoPulmao, 'semAr')) {
     se(respirada(c.oxigenio) < H.oxigenioMinimo, 'poucoOxigenio');
@@ -245,13 +304,17 @@ export type Faixa = readonly [menor: number, maior: number];
  * Limites dos controles. Com `earthlike`, a faixa deixa espaço para água líquida; o CO₂ é achado pela
  * busca de `acharCo2`, então não tem limite próprio.
  */
-export function limitesDoCorpo(c: Pick<Corpo, 'massa'>, e: DadosDaEstrela, earthlike: boolean) {
+export function limitesDoCorpo(c: Pick<Corpo, 'massa' | 'tipo'>, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null) {
+  const tipo = tipoDe(c), rochoso = tipo === 'rochoso';
+  earthlike &&= rochoso;
   const zona = zonaDoPlaneta(c.massa, e.temperatura), em = (luz: number) => distanciaDaLuz(e.luminosidade, luz);
+  const massa: Faixa = tipo === 'gasoso' ? [GASOSO.massaMinima, GASOSO.massaMaxima] : tipo === 'anao' ? [ANAO.massaMinima, ANAO.massaMaxima]
+    : earthlike ? [P.massaParaVida * 3, P.massaMaximaParaVida] : [P.massaMinima, P.massaMaxima];
   return {
-    massa: earthlike ? [P.massaParaVida * 3, P.massaMaximaParaVida] : [P.massaMinima, P.massaMaxima],
+    massa,
     ferro: [0, P.ferroMaximo],
-    distancia: earthlike ? [em(0.97 * zona.interna), em(LUZ_MINIMA * zona.interna)] : [P.distanciaMinima, P.distanciaMaxima],
-    excentricidade: [0, earthlike ? 0.2 : P.excentricidadeMaxima],
+    distancia: faixaDoSatelite ?? (earthlike ? [em(0.97 * zona.interna), em(LUZ_MINIMA * zona.interna)] : [P.distanciaMinima, P.distanciaMaxima]),
+    excentricidade: [0, faixaDoSatelite ? (earthlike ? 0.1 : SATELITE.excentricidadeMaxima) : earthlike ? 0.2 : P.excentricidadeMaxima],
     inclinacao: [0, earthlike ? 45 : 90],
     dia: earthlike ? [8, 120] : [P.diaMinimo, P.diaMaximo],
     pressao: earthlike ? [0.5, 5] : [P.pressaoMinima, P.pressaoMaxima],
@@ -259,33 +322,46 @@ export function limitesDoCorpo(c: Pick<Corpo, 'massa'>, e: DadosDaEstrela, earth
     argonio: [0, P.argonioMaximo],
     co2: [P.co2Minimo, earthlike ? 0.5 : P.co2Maximo],
     metano: [P.metanoMinimo, earthlike ? 1e-3 : P.metanoMaximo],
-  } satisfies Record<string, Faixa> as Record<Exclude<keyof Corpo, 'giro'>, Faixa>;
+    gelo: [0, 1],
+  } satisfies Record<string, Faixa> as Record<Exclude<keyof Corpo, 'giro' | 'tipo' | 'em'>, Faixa>;
 }
 /** Escolha: menor luz da opção earthlike, em relação ao limite interno. Abaixo disso, só CO₂ demais para o resto da vida aquece. */
 const LUZ_MINIMA = 0.82;
 
-export function ajustarCorpo(c: Corpo, e: DadosDaEstrela, earthlike: boolean): Corpo {
-  const massa = limitar(c.massa, ...limitesDoCorpo(c, e, earthlike).massa), l = limitesDoCorpo({ massa }, e, earthlike);
+export function ajustarCorpo(c: Corpo, e: DadosDaEstrela, earthlike: boolean, faixaDoSatelite: Faixa | null = null): Corpo {
+  const massa = limitar(c.massa, ...limitesDoCorpo(c, e, earthlike, faixaDoSatelite).massa), l = limitesDoCorpo({ massa, tipo: c.tipo }, e, earthlike, faixaDoSatelite);
   const novo = { ...c, massa };
-  for (const nome of Object.keys(l) as (keyof typeof l)[]) novo[nome] = limitar(novo[nome], ...l[nome]);
+  for (const nome of Object.keys(l) as (keyof typeof l)[]) {
+    const v = novo[nome];
+    if (v !== undefined) novo[nome] = limitar(v, ...l[nome]);
+  }
   return novo;
 }
 
 interface Dado { entre(a: number, b: number): number; proximo(): number }
 
-/** Sorteia um planeta. Com `earthlike`, o CO₂ ainda precisa ser achado com `acharCo2`. */
-export function sortearCorpo(s: Dado, e: DadosDaEstrela, earthlike: boolean): Corpo {
+/**
+ * Sorteia um corpo do tipo pedido. Com `earthlike`, o CO₂ ainda precisa ser achado com `acharCo2`. Um satélite recebe a
+ * faixa de distâncias em volta do planeta.
+ */
+export function sortearCorpo(s: Dado, e: DadosDaEstrela, earthlike: boolean, tipo: TipoDeCorpo = 'rochoso', faixaDoSatelite: Faixa | null = null): Corpo {
   const log = (a: number, b: number) => 10 ** s.entre(Math.log10(a), Math.log10(b));
+  earthlike &&= tipo === 'rochoso';
   const faixa = limitesDoCorpo({ massa: 1 }, e, true).distancia;
   // Em estrelas frias a face costuma travar, e o lado escuro esfria o planeta: melhor ficar mais perto.
-  const [perto, longe] = earthlike ? [faixa[0], e.temperatura < 4800 ? faixa[0] * 1.04 : faixa[1]] : [0.3 * e.zona.interna, 4 * e.zona.externa];
+  const [perto, longe] = faixaDoSatelite ? [faixaDoSatelite[0] * 1.5, faixaDoSatelite[1] / 2] : earthlike ? [faixa[0], e.temperatura < 4800 ? faixa[0] * 1.04 : faixa[1]]
+    : tipo === 'gasoso' ? [0.5 * e.zona.externa, 8 * e.zona.externa] : [0.3 * e.zona.interna, 4 * e.zona.externa];
   const oxigenio = earthlike ? s.entre(0.12, 0.3) : s.proximo() < 0.25 ? s.entre(0, 0.4) : 0;
+  const massa = tipo === 'gasoso' ? log(10, 1500) : tipo === 'anao' ? log(faixaDoSatelite ? 1e-6 : 1e-4, ANAO.massaMaxima)
+    : earthlike ? log(0.4, 2) : log(P.massaMinima, P.massaMaxima);
   const c: Corpo = {
-    massa: earthlike ? log(0.4, 2) : log(P.massaMinima, P.massaMaxima), ferro: s.entre(earthlike ? 0.2 : 0, P.ferroMaximo),
-    distancia: log(perto, longe), excentricidade: (earthlike ? 0.1 : 0.4) * s.proximo() ** 2,
+    massa, ferro: s.entre(earthlike ? 0.2 : 0, P.ferroMaximo),
+    distancia: log(perto, Math.max(perto, longe)), excentricidade: (earthlike || faixaDoSatelite ? 0.1 : 0.4) * s.proximo() ** 2,
     inclinacao: earthlike ? s.entre(0, 40) : s.entre(0, 90), dia: earthlike ? log(14, 48) : log(6, 400), giro: 'auto',
     pressao: earthlike ? log(0.8, 2.5) : log(0.02, 15), oxigenio, argonio: s.entre(0, 0.02),
     co2: earthlike ? 4e-4 : log(1e-5, 0.9), metano: log(1e-7, earthlike ? 1e-5 : 1e-2),
+    ...(tipo === 'gasoso' && { tipo, dia: log(8, 30), pressao: 1, oxigenio: 0 }),
+    ...(tipo === 'anao' && { tipo, gelo: s.proximo(), pressao: P.pressaoMinima, oxigenio: 0 }),
   };
-  return ajustarCorpo(mudarGas(c, 'co2', c.co2), e, earthlike);
+  return ajustarCorpo(mudarGas(c, 'co2', c.co2), e, earthlike, faixaDoSatelite);
 }

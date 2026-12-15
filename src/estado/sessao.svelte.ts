@@ -4,20 +4,26 @@
  */
 import { VERSAO_DOS_CALCULOS, blocosDoPlaneta, criarSave, type Blocos, type Save } from '../armazenamento/formato';
 import type { Armazenamento } from '../armazenamento/banco';
-import { ESTRELA, GALAXIA, ORBITA } from '../nucleo/constantes';
+import { raioDeHill, type Aneis, type TipoDeCorpo } from '../nucleo/astros';
+import { ESTRELA, GALAXIA, ORBITA, PLANETA } from '../nucleo/constantes';
 import { limitar } from '../nucleo/esfera';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import { faixaDeMar, parteDeMar, type Continentes } from '../nucleo/continentes';
 import { lerIdade } from '../nucleo/envelhecer';
-import { ajustarEstrela, avaliarEstrela, calcularEstrela, sortearEstrela, SOL, type Estrela } from '../nucleo/estrela';
+import { ajustarCompanheira, ajustarEstrela, avaliarEstrelas, calcularEstrela, sortearEstrela, SOL, type Companheira, type Estrela } from '../nucleo/estrela';
 import {
-  ajustarCorpo, avaliarHumanos, avaliarVida, calcularMundo, condicoesDe, incertezas, limitesDoCorpo, mudarGas, sortearCorpo,
+  avaliarEstrelas as problemasDasEstrelas, companheiraNova, dadosDoHospedeiro, distanciaDaCompanheira, hospedeiroValido, medidasDoHospedeiro, type Hospedeiro,
+} from '../nucleo/estrelas';
+import { saidaDoHospedeiro } from '../nucleo/gravidade';
+import {
+  ajustarCorpo, avaliarHumanos, avaliarVida, calcularMundo, condicoesDe, incertezas, limitesDoCorpo, mudarGas, sortearCorpo, TERRA_DE_HOJE, tipoDe,
   type Corpo, type DadosDoMundo, type EstadoDaAgua, type Nivel, type Situacao,
 } from '../nucleo/mundo';
 import type { Estimativa } from '../nucleo/clima';
 import { metaisDaEstrela, metaisEstranhos, type Galaxia, type Lugar } from '../nucleo/galaxia';
 import type { Desfecho } from '../nucleo/gravidade';
-import type { Orbita } from '../nucleo/orbitas';
+import type { Orbita, Problema } from '../nucleo/orbitas';
+import { maresDe, sortearCometa, type Cinturao, type Cometa, type FonteDeMare } from '../nucleo/pequenos';
 import { sortearGiros } from '../nucleo/placas';
 import { criarSorteio } from '../nucleo/sorteio';
 import { Equipe, gerarPlaneta } from '../processos/gerarPlaneta';
@@ -32,8 +38,9 @@ import {
   paraDesenho, ultimoMomento, type Escolhas, type Foto, type Instante, type Mapas,
 } from './planeta';
 import {
-  acharPlaneta, alcance, aplicarDesfecho, astrosDe, atrasado, comPlanetaNovo, criados, distanciaCorrigida, estrelaDoMomento, momentoMaisPerto, mudarEstrela,
-  nomeLivre, planetaNoMomento, problemasDe, sistemaInicial, trocarPlaneta, type Sistema,
+  acertarSatelites, acharPlaneta, alcance, avisosDosPequenos, cinturaoCorrigido, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, astrosDosSatelites, atrasado, comPlanetaNovo, comSateliteNovo, criados,
+  distanciaCorrigida, distanciaCorrigidaDoSatelite, estrelaDoMomento, faixaDoSatelite, hospedeiroDoPlaneta, massaEm, momentoMaisPerto, mudarEstrela, nomeLivre, planetaNoMomento, semCompanheira,
+  planetarioDe, problemasDe, problemasDosSatelites, satelitesDe, sistemaInicial, todosOsProblemas, trocarPlaneta, type Sistema,
 } from './sistema';
 
 const ESPERA_PARA_SALVAR_MS = 400;
@@ -53,8 +60,8 @@ export interface Pergunta { perde: 'depois' | 'tudo'; momento: number; ate: numb
 /** O que a tela do sistema mostra de cada planeta. */
 export interface Ficha { id: string; corpo: Corpo; mundo: DadosDoMundo; media: number; agua: EstadoDaAgua; vida: Nivel; humanos: Nivel }
 
-/** O que a última simulação fez, para contar ao usuário. */
-export interface Noticia { tipo: Desfecho['tipo']; anos: number; envolvidos: string[]; mudaram: string[];
+/** O que a última simulação fez, para contar ao usuário. `centro`: nome do planeta, se a simulação foi entre os satélites dele. */
+export interface Noticia { tipo: Desfecho['tipo']; anos: number; envolvidos: string[]; mudaram: string[]; centro: string | null;
   /** Dois que continuam quase na mesma órbita sem se tocar. */
   revezam: string[] }
 
@@ -146,29 +153,47 @@ export class Sessao {
   estrela = $derived(this.rascunhoDaEstrela ?? this.sistema.estrela);
   corpo = $derived(this.rascunhoDoCorpo ?? this.escolhas.corpo);
   orbita = $derived(this.rascunhoDaOrbita ?? this.escolhas.orbita);
-  dadosDoInicio = $derived(calcularEstrela(this.estrela));
+  /** Em volta de quem o planeta aberto gira; num satélite, o planeta dele. */
+  emDoAberto = $derived<Hospedeiro>(hospedeiroValido(this.estrela, this.escolhas.centro ? this.escolhas.centro.em : this.corpo.em));
+  /** A estrela como o planeta aberto a vê. */
+  dadosDoInicio = $derived(dadosDoHospedeiro(this.estrela, this.emDoAberto));
   #arrastando = $derived(this.rascunhoDaEstrela !== null || this.rascunhoDoCorpo !== null);
   #naTela = $derived(this.visto ? { ...this.escolhas, momento: this.visto.momento } : this.escolhas);
   /** A estrela e o planeta no momento da tela. Mexer nos controles volta ao começo. */
   hoje = $derived(this.#arrastando ? { estrela: this.estrela, corpo: this.corpo, restante: 1 } : envelhecidos(this.#naTela));
-  dados = $derived(calcularEstrela(this.hoje.estrela));
+  dados = $derived(dadosDoHospedeiro(this.hoje.estrela, hospedeiroValido(this.hoje.estrela, this.escolhas.centro ? this.escolhas.centro.em : this.hoje.corpo.em)));
   /** A estrela no momento do sistema, para as telas dela. */
-  #estrelaHoje = $derived(this.rascunhoDaEstrela ?? estrelaDoMomento(this.sistema));
-  dadosDaEstrela = $derived(calcularEstrela(this.#estrelaHoje));
-  parecerDaEstrela = $derived(avaliarEstrela(this.#estrelaHoje, this.dadosDaEstrela));
+  /** A estrela do sistema no momento dele, ou a que está sendo arrastada. */
+  estrelaDeHoje = $derived(this.rascunhoDaEstrela ?? estrelaDoMomento(this.sistema));
+  dadosDaEstrela = $derived(calcularEstrela(this.estrelaDeHoje));
+  parecerDaEstrela = $derived(avaliarEstrelas(this.estrelaDeHoje));
+  /** Estrelas que se encostam, trocam matéria ou não ficam juntas. */
+  problemasDasEstrelas = $derived(problemasDasEstrelas(this.estrelaDeHoje));
   criados = $derived(criados(this.sistema));
   /** A estrela tem mais ou menos metais do que se espera no lugar dela. */
   metaisEstranhos = $derived(this.galaxia && this.comSistema ? metaisEstranhos(this.galaxia.galaxia, this.sistema.lugar, this.estrela.metais) : null);
   estrelaBloqueada = $derived(this.criados.length > 0 && !this.desbloqueada);
   alcance = $derived(alcance(this.sistema));
   atrasado = $derived(this.aberto !== null && this.escolhas.corpoCriado && atrasado(this.sistema, this.escolhas));
-  problemas = $derived(problemasDe(this.sistema, astrosDe(this.sistema)));
+  problemas = $derived(todosOsProblemas(this.sistema));
+  avisosDosPequenos = $derived(avisosDosPequenos(this.sistema));
+  /** Num satélite, o planeta dele. */
+  centro = $derived(this.escolhas.centro ? acharPlaneta(this.sistema, this.escolhas.centro.id) ?? null : null);
+  tipo = $derived(tipoDe(this.corpo));
+  /** Num satélite, as distâncias possíveis em volta do planeta, em UA. */
+  faixaDoSatelite = $derived(this.centro ? faixaDoSatelite(this.sistema, this.centro.id) : null);
+  #troca = $derived({ id: this.escolhas.id, corpo: this.corpo, orbita: this.orbita });
   /** Com os valores que estão nos controles, mesmo antes de o planeta ser criado. */
-  #astros = $derived(astrosDe(this.sistema, { id: this.escolhas.id, corpo: this.corpo, orbita: this.orbita }));
-  problemasDoPlaneta = $derived(problemasDe(this.sistema, this.#astros).filter((p) => (p.ids as string[]).includes(this.escolhas.id)));
-  mundo = $derived(calcularMundo(this.hoje.corpo, this.hoje.estrela, this.dados));
-  condicoes = $derived(condicoesDe(this.hoje.corpo, this.dados, this.mundo));
-  incertezas = $derived(incertezas(this.condicoes, this.hoje.corpo.metano));
+  #astros = $derived(this.centro ? astrosDosSatelites(this.sistema, this.centro.id, this.#troca) : astrosDe(this.sistema, this.#troca));
+  problemasDoPlaneta = $derived<Problema[]>((this.centro ? problemasDosSatelites(this.sistema, this.centro.id, this.#troca) : problemasDe(this.sistema, this.#astros))
+    .filter((p) => (p.ids as string[]).includes(this.escolhas.id)));
+  /** Problemas que os controles do planeta aberto causam aos satélites dele. */
+  problemasDosSatelites = $derived(this.centro ? [] : problemasDosSatelites(this.sistema, this.escolhas.id, this.#troca));
+  satelites = $derived(satelitesDe(this.sistema, this.escolhas.id));
+  mundo = $derived(calcularMundo(this.hoje.corpo, this.hoje.estrela, this.dados, this.escolhas.centro));
+  condicoes = $derived(condicoesDe(this.hoje.corpo, this.mundo));
+  /** Só os rochosos têm clima calculado; nos outros, não há o que ficar incerto. */
+  incertezas = $derived(this.tipo === 'rochoso' ? incertezas(this.condicoes, this.hoje.corpo.metano) : []);
   instante = $derived(instanteDe(this.#naTela));
   ultimo = $derived(ultimoMomento(this.escolhas));
   /** O clima completo vale mais que a estimativa, quando é deste planeta. */
@@ -177,10 +202,24 @@ export class Sessao {
   agua = $derived(this.climaAtual?.resumo.agua ?? this.estimativa?.agua ?? 'liquida');
   #situacao = $derived<Situacao>({
     corpo: this.hoje.corpo, estrela: this.hoje.estrela, dados: this.dados, mundo: this.mundo,
-    agua: this.escolhas.agua * this.hoje.restante, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro,
+    agua: this.escolhas.agua * this.hoje.restante, crostaUnica: this.escolhas.crostaUnica, termometro: this.termometro, centro: this.escolhas.centro,
   });
-  vida = $derived(avaliarVida(this.#situacao, avaliarEstrela(this.hoje.estrela, this.dados).permite));
+  vida = $derived(avaliarVida(this.#situacao, avaliarEstrelas(this.hoje.estrela).permite));
   humanos = $derived(avaliarHumanos(this.#situacao));
+  /** Quem puxa as marés do planeta aberto: a estrela e os satélites dele, ou, num satélite, o planeta. */
+  #fontesDeMare = $derived.by((): FonteDeMare[] => {
+    const c = this.hoje.corpo, centro = this.escolhas.centro, estrela = medidasDoHospedeiro(this.hoje.estrela, this.emDoAberto)[0] / ORBITA.massaDaTerra, m = this.mundo;
+    if (centro) return [
+      { nome: this.centro?.nome ?? '', massa: centro.massa, distancia: c.distancia, travada: m.travada, excentricidade: c.excentricidade },
+      { nome: textos.mundo.aEstrela, massa: estrela, distancia: centro.distancia, travada: false, excentricidade: centro.excentricidade },
+    ];
+    return [
+      { nome: textos.mundo.aEstrela, massa: estrela, distancia: c.distancia, travada: m.travada, excentricidade: c.excentricidade },
+      ...this.satelites.filter((l) => l.corpoCriado).map((l) => ({ nome: l.nome, massa: l.corpo.massa, distancia: l.corpo.distancia, travada: false, excentricidade: l.corpo.excentricidade })),
+    ];
+  });
+  /** Altura das marés em mar aberto. Só nos rochosos, que podem ter mar. */
+  mares = $derived(this.tipo === 'rochoso' ? maresDe(this.mundo.raio, this.hoje.corpo.massa, this.#fontesDeMare) : null);
   #terra = $derived(this.escolhas.continentes ? 1 - parteDeMar(this.escolhas.continentes, GRADE_MEDIA) : TERRA_SUPOSTA);
 
   /** Só para a estimativa, que precisa responder enquanto o planeta é gerado. */
@@ -334,6 +373,8 @@ export class Sessao {
     this.rascunhoDoCorpo = this.rascunhoDaOrbita = null;
     try {
       let e = await this.#carregar(acharPlaneta(this.sistema, id)!);
+      // Mudar o planeta muda a história dos satélites: eles precisam estar abertos.
+      for (const l of satelitesDe(this.sistema, id)) this.#carregar(l).catch(() => {});
       const alvo = momentoMaisPerto(e, this.sistema.momento);
       if (this.aberto === id && alvo !== e.momento) {
         const novo = await this.#noMomento(e, alvo);
@@ -468,7 +509,7 @@ export class Sessao {
     const novas: Omit<Instante, 'resumo'>[] = [], resumos: Pick<Instante['resumo'], 'terra' | 'placas' | 'eventos'>[] = [];
     try {
       const idades = buscarTabelas().then((tabelas) => this.#equipe.proximo().executar('envelhecer',
-        { corpo, estrela, crostaUnica, terra, ate: alvo, tabelas }));
+        { corpo, estrela, crostaUnica, terra, ate: alvo, tabelas, centro: e.centro }));
       idades.catch(() => {});
       if (crostaUnica) for (let t = de + cada; t < alvo + cada; t += cada) {
         // Nada anda. O que o usuário redesenhou continua valendo.
@@ -531,7 +572,7 @@ export class Sessao {
 
   /** Começa um planeta, ou volta ao que ainda não foi confirmado. */
   async novoPlaneta(): Promise<void> {
-    const rascunho = this.sistema.planetas.find((p) => !p.corpoCriado);
+    const rascunho = this.sistema.planetas.find((p) => !p.corpoCriado && !p.centro);
     if (rascunho) { await this.abrirPlaneta(rascunho.id); return; }
     const { sistema, id } = comPlanetaNovo(this.sistema, nomeLivre(this.sistema.planetas, textos.nomes.numerado));
     this.#soltarPlaneta();
@@ -539,13 +580,84 @@ export class Sessao {
     this.aberto = id;
   }
 
+  /** Começa um satélite do planeta, ou volta ao que ainda não foi confirmado. Devolve o identificador dele. */
+  async novoSatelite(centro: string): Promise<string | null> {
+    const planeta = acharPlaneta(this.sistema, centro);
+    if (!planeta?.corpoCriado || planeta.centro) return null;
+    const rascunho = this.sistema.planetas.find((p) => !p.corpoCriado && p.centro?.id === centro);
+    if (rascunho) { await this.abrirPlaneta(rascunho.id); return rascunho.id; }
+    const { sistema, id } = comSateliteNovo(this.sistema, centro, nomeLivre(this.sistema.planetas, (n) => textos.nomes.satelite(planeta.nome, n)));
+    this.#soltarPlaneta();
+    this.#registrarSistema(textos.acoes.novoSatelite, sistema);
+    this.aberto = id;
+    return id;
+  }
+
+  /** O tipo só muda antes de o corpo ser criado. Massa e giro vão para valores típicos do tipo. */
+  mudarTipo(tipo: TipoDeCorpo): void {
+    const e = this.escolhas, { distancia, excentricidade } = e.corpo;
+    if (e.corpoCriado || tipo === this.tipo) return;
+    const corpo: Corpo = tipo === 'gasoso' ? { ...TERRA_DE_HOJE, tipo, massa: 317.8, dia: 9.93, inclinacao: 3.1, oxigenio: 0, argonio: 0, distancia, excentricidade }
+      : tipo === 'anao' ? {
+        ...TERRA_DE_HOJE, tipo, massa: e.centro ? 0.0123 : 0.0022, gelo: e.centro ? 0 : 0.6, ferro: 0, dia: e.centro ? 24 : 153, inclinacao: e.centro ? 0 : 20,
+        pressao: PLANETA.pressaoMinima, oxigenio: 0, argonio: 0, distancia, excentricidade,
+      }
+      : { ...TERRA_DE_HOJE, distancia, excentricidade };
+    void this.mudarCorpo(textos.acoes.tipo, e.corpo.em ? { ...corpo, em: e.corpo.em } : corpo, false);
+  }
+
+  /** Nulo tira os anéis. São só aparência: não mudam a história do planeta. */
+  mudarAneis(aneis: Aneis | null): void { this.aplicar(textos.acoes.aneis, { aneis }); }
+
   async excluirPlaneta(id: string): Promise<void> {
     const linha = this.#linha;
     try {
       const e = await this.#carregar(acharPlaneta(this.sistema, id)!);
       if (linha !== this.#linha) return;
-      this.#registrarSistema(textos.acoes.excluir(e.nome), { ...this.sistema, planetas: this.sistema.planetas.filter((p) => p.id !== id) });
+      this.#registrarSistema(textos.acoes.excluir(e.nome), acertarSatelites({ ...this.sistema, planetas: this.sistema.planetas.filter((p) => p.id !== id) }));
     } catch { this.erro = textos.planeta.naoLeu; }
+  }
+
+  /** Um cinturão novo, num lugar longe dos planetas. Devolve o identificador dele. */
+  adicionarCinturao(): string {
+    const { sistema, id } = comCinturaoNovo(this.sistema, nomeLivre(this.sistema.cinturoes, textos.nomes.cinturao));
+    this.#registrarSistema(textos.acoes.novoCinturao, sistema);
+    return id;
+  }
+  mudarCinturao(id: string, mudancas: Partial<Omit<Cinturao, 'id'>>, acao: string = textos.acoes.cinturao): void {
+    const s = this.sistema;
+    this.#registrarSistema(acao, { ...s, cinturoes: s.cinturoes.map((c) => (c.id === id ? { ...c, ...mudancas } : c)) });
+  }
+  /** A parte do cinturão longe dos planetas, para o Corrigir, ou nulo. */
+  cinturaoLivre(id: string): [number, number] | null {
+    const c = this.sistema.cinturoes.find((q) => q.id === id);
+    return c ? cinturaoCorrigido(this.sistema, c) : null;
+  }
+  corrigirCinturao(id: string): void {
+    const livre = this.cinturaoLivre(id);
+    if (livre) this.mudarCinturao(id, { interno: livre[0], externo: livre[1] }, textos.acoes.corrigirCinturao);
+  }
+  excluirCinturao(id: string): void {
+    const s = this.sistema, c = s.cinturoes.find((q) => q.id === id);
+    if (c) this.#registrarSistema(textos.acoes.excluir(c.nome), { ...s, cinturoes: s.cinturoes.filter((q) => q !== c) });
+  }
+
+  /** O primeiro cometa é como o Halley; os outros, sorteados. Devolve o identificador. */
+  adicionarCometa(): string {
+    const { sistema, id } = comCometaNovo(this.sistema, nomeLivre(this.sistema.cometas, textos.nomes.cometa));
+    this.#registrarSistema(textos.acoes.novoCometa, sistema);
+    return id;
+  }
+  mudarCometa(id: string, mudancas: Partial<Omit<Cometa, 'id'>>, acao: string = textos.acoes.cometa): void {
+    const s = this.sistema;
+    this.#registrarSistema(acao, { ...s, cometas: s.cometas.map((c) => (c.id === id ? { ...c, ...mudancas } : c)) });
+  }
+  sortearCometa(id: string): void {
+    this.mudarCometa(id, sortearCometa(criarSorteio(crypto.randomUUID(), 'cometa'), this.dadosDaEstrela.luminosidade), textos.acoes.sortearCometa);
+  }
+  excluirCometa(id: string): void {
+    const s = this.sistema, c = s.cometas.find((q) => q.id === id);
+    if (c) this.#registrarSistema(textos.acoes.excluir(c.nome), { ...s, cometas: s.cometas.filter((q) => q !== c) });
   }
 
   renomearPlaneta(id: string, nome: string): void {
@@ -561,6 +673,8 @@ export class Sessao {
 
   /** Lugar estável mais próximo para um planeta, ou nulo. O aberto vale com os controles como estão. */
   lugarEstavel(id: string, doPainel = false): number | null {
+    const centro = acharPlaneta(this.sistema, id)?.centro?.id;
+    if (centro) return distanciaCorrigidaDoSatelite(this.sistema, doPainel ? this.#astros : astrosDosSatelites(this.sistema, centro), id, centro);
     return distanciaCorrigida(this.sistema, doPainel ? this.#astros : astrosDe(this.sistema), id);
   }
   async corrigir(id: string, doPainel = false): Promise<void> {
@@ -582,11 +696,19 @@ export class Sessao {
     this.simulacao = 0;
     try {
       await this.#carregarTodos();
-      const s = this.sistema;
-      const d = await this.#equipe.proximo().executar('gravidade', {
-        massaDaEstrela: s.estrela.massa, raioDaEstrela: this.dadosDaEstrela.raio, astros: astrosDe(s), anos,
-      }, { sinal: meu.signal, aoProgredir: (v) => { this.simulacao = v; } });
-      return s === this.sistema ? d : null;
+      const s = this.sistema, todos = astrosDe(s), estrela = estrelaDoMomento(s), emDe = (id: string) => hospedeiroValido(s.estrela, todos.find((a) => a.id === id)?.em);
+      // Os planetas primeiro, um grupo de hospedeiro por vez: os satélites seguem o planeta deles. Depois, um planeta de cada vez com os satélites.
+      const grave = problemasDe(s, todos).find((p) => p.nivel === 'grave');
+      const centro = grave ? undefined : todosOsProblemas(s).find((p) => p.nivel === 'grave' && p.centro)?.centro;
+      const em = grave ? emDe(grave.ids[0]) : hospedeiroValido(s.estrela, todos[0]?.em), astros = todos.filter((a) => hospedeiroValido(s.estrela, a.em) === em);
+      const p = centro ? planetarioDe(s, centro) : null;
+      const [massa, raio] = medidasDoHospedeiro(estrela, em);
+      const pedido = p ? {
+        massaDaEstrela: p.massa * ORBITA.massaDaTerra, raioDaEstrela: (p.raio * ORBITA.raioDaTerra) / ORBITA.raioDoSol, astros: astrosDosSatelites(s, p.id), anos,
+        fugaEm: raioDeHill(p.massa, p.distancia, p.excentricidade, massaEm(s, hospedeiroDoPlaneta(s, acharPlaneta(s, p.id)!))),
+      } : { massaDaEstrela: massa, raioDaEstrela: raio, astros, anos, fugaEm: saidaDoHospedeiro(estrela, em), estrelas: { estrela, em } };
+      const d = await this.#equipe.proximo().executar('gravidade', pedido, { sinal: meu.signal, aoProgredir: (v) => { this.simulacao = v; } });
+      return s === this.sistema ? { ...d, ...(centro ? { centro } : { em }) } : null;
     } catch (e) {
       if (!foiCancelado(e)) this.erro = textos.sistema.erro;
       return null;
@@ -599,7 +721,7 @@ export class Sessao {
   aplicarDesfecho(d: Desfecho): void {
     const antes = this.sistema, nome = (id: string) => acharPlaneta(antes, id)?.nome ?? '', { sistema, mudaram } = aplicarDesfecho(antes, d);
     if (d.tipo !== 'estavel') this.#registrarSistema(textos.acoes.desfechos[d.tipo], sistema);
-    this.noticia = { tipo: d.tipo, anos: d.anos, envolvidos: d.envolvidos.map(nome), mudaram: mudaram.map(nome),
+    this.noticia = { tipo: d.tipo, anos: d.anos, envolvidos: d.envolvidos.map(nome), mudaram: mudaram.map(nome), centro: d.centro ? nome(d.centro) : null,
       revezam: d.tipo === 'estavel' ? this.problemas.find((p) => p.tipo === 'perto' && p.folga < ORBITA.mesmaOrbita)?.ids.map(nome) ?? [] : [] };
   }
 
@@ -609,15 +731,20 @@ export class Sessao {
     try {
       const tabelas = await buscarTabelas();
       const prontas = await Promise.all(criados(s).map(async (e): Promise<[string, Ficha]> => {
-        const { estrela, corpo, restante } = planetaNoMomento(s, e), dados = calcularEstrela(estrela), mundo = calcularMundo(corpo, estrela, dados);
-        const condicoes = condicoesDe(corpo, dados, mundo), chave = JSON.stringify(condicoes);
+        const { estrela, corpo, restante } = planetaNoMomento(s, e), mundo = calcularMundo(corpo, estrela, calcularEstrela(estrela), e.centro);
+        const dados = dadosDoHospedeiro(estrela, hospedeiroDoPlaneta(s, e));
+        const condicoes = condicoesDe(corpo, mundo), chave = JSON.stringify(condicoes);
         let conta = this.#contasDasFichas.get(chave);
-        if (!conta) this.#contasDasFichas.set(chave, (conta = this.#ajudante.executar('estimativa', { condicoes, terra: TERRA_SUPOSTA, tabelas })));
+        // Sem superfície ou sem ar, vale a temperatura de equilíbrio.
+        const equilibrio = mundo.equilibrio - 273.15;
+        if (!conta) this.#contasDasFichas.set(chave, (conta = tipoDe(corpo) !== 'rochoso'
+          ? Promise.resolve({ media: equilibrio, minima: equilibrio, maxima: equilibrio, agua: equilibrio < 0 ? 'gelo' : 'vapor', faixas: new Float32Array() })
+          : this.#ajudante.executar('estimativa', { condicoes, terra: TERRA_SUPOSTA, tabelas })));
         const termometro = await conta;
-        const situacao: Situacao = { corpo, estrela, dados, mundo, agua: e.agua * restante, crostaUnica: e.crostaUnica, termometro };
+        const situacao: Situacao = { corpo, estrela, dados, mundo, agua: e.agua * restante, crostaUnica: e.crostaUnica, termometro, centro: e.centro };
         return [e.id, {
           id: e.id, corpo, mundo, media: termometro.media, agua: termometro.agua,
-          vida: avaliarVida(situacao, avaliarEstrela(estrela, dados).permite).nivel, humanos: avaliarHumanos(situacao).nivel,
+          vida: avaliarVida(situacao, avaliarEstrelas(estrela).permite).nivel, humanos: avaliarHumanos(situacao).nivel,
         }];
       }));
       if (s === this.sistema) this.fichas = new Map(prontas);
@@ -639,6 +766,8 @@ export class Sessao {
 
   /** Chamado a cada mudança nos controles. Uma conta por vez: só a última que esperava é feita. */
   estimar(): void {
+    // Gasosos e anões não têm o clima calculado.
+    if (this.tipo !== 'rochoso') { this.#proxima = null; this.estimativa = null; return; }
     this.#proxima = { condicoes: this.condicoes, terra: this.#terra };
     if (!this.#estimando) void this.#estimarProxima();
   }
@@ -657,6 +786,39 @@ export class Sessao {
     } finally {
       this.#estimando = false;
     }
+  }
+
+  /** Uma estrela a mais, até três. Vale como mudar a estrela. */
+  adicionarCompanheira(): void {
+    const e = this.sistema.estrela;
+    if ((e.companheiras?.length ?? 0) >= 2) return;
+    this.mudarEstrela(textos.acoes.novaEstrela, { ...e, companheiras: [...(e.companheiras ?? []), ajustarCompanheira(companheiraNova(e), e.idade)] });
+  }
+  /** `qual`: 1 é a segunda estrela, 2 é a terceira. Com `soArrastando`, só mostra, como os controles da primeira. */
+  mudarCompanheira(qual: 1 | 2, mudancas: Partial<Companheira>, soArrastando = false): void {
+    const e = this.rascunhoDaEstrela ?? this.sistema.estrela, lista = e.companheiras ?? [];
+    const estrela = { ...e, companheiras: lista.map((c, i) => (i === qual - 1 ? ajustarCompanheira({ ...c, ...mudancas }, e.idade) : c)) };
+    if (soArrastando) this.rascunhoDaEstrela = estrela;
+    else this.mudarEstrela(textos.acoes.companheira, estrela);
+  }
+  /** Distância em que a companheira deixa de ter problemas graves, para o Corrigir. */
+  distanciaDaCompanheira(qual: 1 | 2): number | null { return distanciaDaCompanheira(this.sistema.estrela, qual); }
+  corrigirCompanheira(qual: 1 | 2): void {
+    const distancia = this.distanciaDaCompanheira(qual);
+    if (distancia !== null) this.mudarCompanheira(qual, { distancia });
+  }
+  /** Quem gira em volta dela some; quem girava em volta de um par passa a girar em volta de quem sobrou. */
+  excluirCompanheira(qual: 1 | 2): void {
+    if (this.estrelaBloqueada) return;
+    const linha = this.#linha;
+    void this.#carregarTodos().then(() => {
+      if (linha === this.#linha) this.#registrarSistema(textos.acoes.excluirEstrela, semCompanheira(this.sistema, qual));
+    }, () => { this.erro = textos.planeta.naoLeu; });
+  }
+  /** Muda em volta de quem o planeta aberto gira. A história dele recomeça, como quando a órbita muda. */
+  mudarHospedeiro(em: Hospedeiro): void {
+    const { em: _, ...corpo } = this.escolhas.corpo;
+    void this.mudarCorpo(textos.acoes.hospedeiro, em === 'A' ? corpo : { ...corpo, em }, false);
   }
 
   /** A estrela é de todos: cada planeta recomeça a própria história. */
@@ -680,12 +842,14 @@ export class Sessao {
     const s = criarSorteio(novaSemente(), 'estrela'), estrela = sortearEstrela(s, this.soEarthlike), { galaxia } = this;
     // Perto dos metais do lugar, como as estrelas vizinhas.
     const metais = galaxia ? limitar(metaisDaEstrela(galaxia.galaxia, this.sistema.lugar) + s.entre(-GALAXIA.variacao, GALAXIA.variacao), ESTRELA.metalMinimo, ESTRELA.metalMaximo) : estrela.metais;
-    this.mudarEstrela(textos.acoes.sortearEstrela, { ...estrela, metais });
+    const { companheiras } = this.sistema.estrela;
+    this.mudarEstrela(textos.acoes.sortearEstrela, { ...estrela, metais, ...(companheiras && { companheiras }) });
   }
 
   /** Com a opção earthlike, o CO₂ acompanha as outras mudanças. `acharCo2` pede a busca mesmo sem ela. */
   async mudarCorpo(acao: string, corpo: Corpo, acharCo2 = this.soEarthlike, outras: Partial<Escolhas> = {}): Promise<void> {
-    const ajustado = this.soEarthlike ? ajustarCorpo(corpo, calcularEstrela(this.escolhas.estrela), true) : corpo;
+    const ajustado = this.soEarthlike ? ajustarCorpo(corpo, this.dadosDoInicio, true, this.faixaDoSatelite) : corpo;
+    acharCo2 &&= tipoDe(corpo) === 'rochoso';
     this.#busca?.abort();
     if (!acharCo2) { this.rascunhoDoCorpo = null; this.aplicar(acao, { ...outras, corpo: ajustado }); return; }
     const minha = (this.#busca = new AbortController());
@@ -693,7 +857,7 @@ export class Sessao {
     this.ajustandoCo2 = true;
     try {
       const co2 = await this.#equipe.proximo().executar('co2', {
-        corpo: ajustado, estrela: this.escolhas.estrela, terra: this.#terra, tabelas: await buscarTabelas(),
+        corpo: ajustado, estrela: this.escolhas.estrela, terra: this.#terra, tabelas: await buscarTabelas(), centro: this.escolhas.centro,
       }, { sinal: minha.signal });
       if (this.#busca !== minha || minha.signal.aborted) return;
       this.rascunhoDoCorpo = null;
@@ -708,14 +872,18 @@ export class Sessao {
 
   /** Sorteia até achar uma órbita sem problemas com as vizinhas. Se não houver lugar, o aviso aparece. */
   sortearCorpo(): Promise<void> {
-    const s = criarSorteio(novaSemente(), 'corpo'), { id } = this.escolhas, angulo = () => s.inteiro(0, 359);
+    const s = criarSorteio(novaSemente(), 'corpo'), { id } = this.escolhas, angulo = () => s.inteiro(0, 359), centro = this.centro?.id;
     const orbita: Orbita = { periastro: angulo(), posicao: angulo(), plano: Number((4 * s.proximo() ** 2).toFixed(1)), no: angulo() };
-    const astros = (corpo: Corpo) => astrosDe(this.sistema, { id, corpo, orbita });
-    const livre = (c: Corpo) => !problemasDe(this.sistema, astros(c), true).some((p) => (p.ids as string[]).includes(id));
-    let corpo = sortearCorpo(s, this.dadosDoInicio, this.soEarthlike);
-    for (let i = 0; i < TENTATIVAS_DO_DADO && !livre(corpo); i++) corpo = sortearCorpo(s, this.dadosDoInicio, this.soEarthlike);
+    const troca = (corpo: Corpo) => ({ id, corpo, orbita }), faixa = this.faixaDoSatelite, tipo = this.tipo;
+    const astros = (corpo: Corpo) => (centro ? astrosDosSatelites(this.sistema, centro, troca(corpo)) : astrosDe(this.sistema, troca(corpo)));
+    const livre = (c: Corpo) => !(centro ? problemasDosSatelites(this.sistema, centro, troca(c), true) : problemasDe(this.sistema, astros(c), true))
+      .some((p) => (p.ids as string[]).includes(id));
+    const em = this.escolhas.corpo.em, sortear = () => ({ ...sortearCorpo(s, this.dadosDoInicio, this.soEarthlike, tipo, faixa), ...(em && { em }) });
+    let corpo = sortear();
+    for (let i = 0; i < TENTATIVAS_DO_DADO && !livre(corpo); i++) corpo = sortear();
     if (!livre(corpo)) {
-      const distancia = distanciaCorrigida(this.sistema, astros(corpo), id, limitesDoCorpo(corpo, this.dadosDoInicio, this.soEarthlike).distancia);
+      const distancia = centro ? distanciaCorrigidaDoSatelite(this.sistema, astros(corpo), id, centro)
+        : distanciaCorrigida(this.sistema, astros(corpo), id, limitesDoCorpo(corpo, this.dadosDoInicio, this.soEarthlike).distancia);
       if (distancia !== null) corpo = { ...corpo, distancia };
     }
     return this.mudarCorpo(textos.acoes.sortearCorpo, corpo, this.soEarthlike, { orbita });

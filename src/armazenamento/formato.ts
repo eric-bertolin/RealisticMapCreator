@@ -1,3 +1,5 @@
+import type { Aneis } from '../nucleo/astros';
+import type { Cinturao, Cometa } from '../nucleo/pequenos';
 import { galaxiaValida, LUGAR_DO_SOL, VIA_LACTEA, type Galaxia, type Lugar } from '../nucleo/galaxia';
 import { SOL, type Estrela } from '../nucleo/estrela';
 import { TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
@@ -14,7 +16,7 @@ import type { Evento } from '../nucleo/tectonica';
  */
 
 /** Muda quando a estrutura abaixo muda. Saves antigos passam por `migrar`. */
-export const VERSAO_DO_FORMATO = 6;
+export const VERSAO_DO_FORMATO = 9;
 /** Muda quando uma fórmula passa a dar outro resultado. O planeta antigo não muda sozinho. */
 export const VERSAO_DOS_CALCULOS = 2;
 
@@ -46,6 +48,8 @@ export interface Sistema {
   /** Momento do sistema inteiro, em milhões de anos desde o começo. Um planeta pode ainda não ter sido calculado até ele. */
   momentoMa: number;
   planetas: Planeta[];
+  cinturoes: Cinturao[];
+  cometas: Cometa[];
 }
 
 export interface Planeta {
@@ -57,6 +61,9 @@ export interface Planeta {
   corpo: Corpo & { criado: boolean };
   /** Posição inicial e direção da órbita. */
   orbita: Orbita;
+  /** Num satélite, o identificador do planeta em volta do qual ele gira. A distância em `corpo` conta a partir dele. */
+  centro: string | null;
+  aneis: Aneis | null;
   /** Último momento em que este planeta foi visto, em milhões de anos desde o desenho dos continentes. */
   momentoMa: number;
   /** O relevo e o clima deste momento já tinham sido gerados: são refeitos ao abrir. */
@@ -229,5 +236,18 @@ function converter(lido: unknown): Save {
     for (const s of save.sistemas) s.lugar = LUGAR_DO_SOL;
     save.versaoDoFormato = 6;
   }
+  // Até a versão 6, todo astro girava em volta da estrela, e não havia anéis. O tipo do corpo ausente quer dizer rochoso.
+  if (save.versaoDoFormato! < 7) {
+    for (const s of save.sistemas) for (const p of s.planetas) { p.centro = null; p.aneis = null; }
+    save.versaoDoFormato = 7;
+  }
+  // Até a versão 7, não havia cinturões nem cometas.
+  if (save.versaoDoFormato! < 8) {
+    for (const s of save.sistemas) { s.cinturoes = []; s.cometas = []; }
+    save.versaoDoFormato = 8;
+  }
+  // A versão 9 acrescenta campos que podem faltar: tipo e companheiras da estrela, e em volta de quem cada astro gira.
+  // Sem eles, vale uma estrela comum e sozinha, como antes.
+  if (save.versaoDoFormato! < 9) save.versaoDoFormato = 9;
   return save as Save;
 }

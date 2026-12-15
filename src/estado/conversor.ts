@@ -5,8 +5,9 @@ import {
 } from '../armazenamento/formato';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import type { Estrela } from '../nucleo/estrela';
+import type { Centro } from '../nucleo/mundo';
 import { mapasDoInicio, type Escolhas, type Foto, type Instante } from './planeta';
-import type { Sistema } from './sistema';
+import { centroDe, type Sistema } from './sistema';
 
 /** O planeta pronto que corresponde às escolhas, com a versão das fórmulas que o geraram. */
 export interface Gerado { foto: Foto; versao: number }
@@ -39,7 +40,8 @@ export class Conversor {
     else {
       const novo = {
         id: s.id, nome: s.nome, lugar: s.lugar, estrela: { ...s.estrela, criada: true }, momentoMa: s.momento,
-        planetas: s.planetas.map((e) => (e.fechado ? { ...e.fechado, nome: e.nome, orbita: e.orbita } : this.#planeta(e, gerado(e), blocos))),
+        cinturoes: s.cinturoes.map((c) => ({ ...c })), cometas: s.cometas.map((c) => ({ ...c, orbita: { ...c.orbita } })),
+        planetas: s.planetas.map((e) => (e.fechado ? { ...e.fechado, nome: e.nome, orbita: e.orbita, aneis: e.aneis } : this.#planeta(e, gerado(e), blocos))),
       };
       this.#mudar(sistemas.some((q) => q.id === s.id) ? sistemas.map((q) => (q.id === s.id ? novo : q)) : [...sistemas, novo]);
     }
@@ -65,7 +67,7 @@ export class Conversor {
     });
     const inicio = mapasDoInicio(e);
     return {
-      id: e.id, nome: e.nome, corpo: { ...e.corpo, criado: e.corpoCriado }, orbita: e.orbita, semente: e.semente,
+      id: e.id, nome: e.nome, corpo: { ...e.corpo, criado: e.corpoCriado }, orbita: e.orbita, centro: e.centro?.id ?? null, aneis: e.aneis, semente: e.semente,
       versaoDosCalculos: gerado?.versao ?? VERSAO_DOS_CALCULOS, momentoMa: e.momento, gerado: gerado !== null, refazerAte: e.refazerAte, historico,
       desenho: {
         n: GRADE_MEDIA, crostaUnica: e.crostaUnica, quantidadeDePlacas: e.quantidadeDePlacas,
@@ -80,7 +82,14 @@ export class Conversor {
     const s = this.#save.sistemas.find((q) => q.id === id);
     if (!s) return null;
     const { criada: estrelaCriada, ...estrela } = s.estrela;
-    return { id, nome: s.nome, lugar: s.lugar, estrela, estrelaCriada, momento: s.momentoMa, planetas: s.planetas.map((p) => semMapas(p, estrela)) };
+    const centro = (p: Planeta): Centro | null => {
+      const q = p.centro ? s.planetas.find((x) => x.id === p.centro) : undefined;
+      return q ? centroDe({ id: q.id, corpo: q.corpo }) : null;
+    };
+    return {
+      id, nome: s.nome, lugar: s.lugar, estrela, estrelaCriada, momento: s.momentoMa, planetas: s.planetas.map((p) => semMapas(p, estrela, centro(p))),
+      cinturoes: s.cinturoes, cometas: s.cometas,
+    };
   }
 
   /** Completa um planeta fechado com os mapas dele. */
@@ -109,11 +118,11 @@ export class Conversor {
   }
 }
 
-function semMapas(p: Planeta, estrela: Estrela): Escolhas {
+function semMapas(p: Planeta, estrela: Estrela, centro: Centro | null): Escolhas {
   const { criado: corpoCriado, ...corpo } = p.corpo, d = p.desenho;
   const fotos = p.historico.flatMap((f): Instante[] => (f.momentoMa && f.resumo ? [{ momentoMa: f.momentoMa, estado: null, giros: [], resumo: f.resumo }] : []));
   return {
-    id: p.id, nome: p.nome, estrela, corpo, corpoCriado, orbita: p.orbita, semente: p.semente,
+    id: p.id, nome: p.nome, estrela, corpo, corpoCriado, orbita: p.orbita, centro, aneis: p.aneis, semente: p.semente,
     crostaUnica: d?.crostaUnica ?? false, quantidadeDePlacas: d?.quantidadeDePlacas ?? 12, agua: d?.agua ?? 1, ilhas: d?.ilhas ?? true,
     placas: null, giros: [], continentes: null, inicio: null, fotos, refazerAte: p.refazerAte,
     momento: fotos.some((f) => f.momentoMa === p.momentoMa) ? p.momentoMa : 0, fechado: p,

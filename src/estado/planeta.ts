@@ -8,7 +8,9 @@ import type { Continentes } from '../nucleo/continentes';
 import { GRADE_MEDIA } from '../nucleo/grade';
 import { estrelaEm } from '../nucleo/envelhecer';
 import { calcularEstrela, SOL, type Estrela } from '../nucleo/estrela';
-import { calcularMundo, condicoesDe, mudarGas, TERRA_DE_HOJE, type Corpo } from '../nucleo/mundo';
+import { dadosDoHospedeiro, hospedeiroValido, type Hospedeiro } from '../nucleo/estrelas';
+import type { Aneis } from '../nucleo/astros';
+import { calcularMundo, condicoesDe, mudarGas, TERRA_DE_HOJE, type Centro, type Corpo } from '../nucleo/mundo';
 import { PLANETA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { ORBITA_PLANA, type Orbita } from '../nucleo/orbitas';
 import type { Giro, Placas } from '../nucleo/placas';
@@ -39,6 +41,10 @@ export interface Escolhas extends Mapas {
   readonly estrela: Estrela;
   readonly corpo: Corpo;
   readonly orbita: Orbita;
+  /** Num satélite, o planeta em volta do qual ele gira, copiado como a estrela: mudar o planeta recomeça a história do satélite. */
+  readonly centro: Centro | null;
+  /** Só aparência: não mudam o clima nem a história. */
+  readonly aneis: Aneis | null;
   /** O usuário já confirmou o planeta. */
   readonly corpoCriado: boolean;
   readonly semente: string;
@@ -63,23 +69,24 @@ export type Foto = Partial<Record<CamadaDaFoto, Bloco>>;
 
 export const novaSemente = (): string => crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36);
 
-export const escolhasIniciais = (estrela: Estrela = SOL, nome = ''): Escolhas => ({
-  id: crypto.randomUUID(), nome, estrela, corpo: corpoPara(estrela, TERRA_DE_HOJE), orbita: ORBITA_PLANA, corpoCriado: false,
+export const escolhasIniciais = (estrela: Estrela = SOL, nome = '', em: Hospedeiro = 'A'): Escolhas => ({
+  id: crypto.randomUUID(), nome, estrela, corpo: corpoPara(estrela, em === 'A' ? TERRA_DE_HOJE : { ...TERRA_DE_HOJE, em }), orbita: ORBITA_PLANA, centro: null, aneis: null, corpoCriado: false,
   semente: novaSemente(), crostaUnica: false, quantidadeDePlacas: 12, placas: null, giros: [],
   continentes: null, agua: 1, ilhas: true, momento: 0, inicio: null, fotos: [], refazerAte: null,
 });
 
 const ZONA_DO_SOL = calcularEstrela(SOL).zona.interna;
 
-/** No mesmo lugar da zona habitável em que a Terra está. */
+/** No mesmo lugar da zona habitável em que a Terra está. Sem zona (um resto sem luz), fica a 1 UA. */
 function corpoPara(estrela: Estrela, corpo: Corpo): Corpo {
-  const distancia = Math.min(PLANETA.distanciaMaxima, Number((calcularEstrela(estrela).zona.interna / ZONA_DO_SOL).toPrecision(3)));
+  const zona = dadosDoHospedeiro(estrela, hospedeiroValido(estrela, corpo.em)).zona.interna;
+  const distancia = zona > 0 ? Math.max(PLANETA.distanciaMinima, Math.min(PLANETA.distanciaMaxima, Number((zona / ZONA_DO_SOL).toPrecision(3)))) : 1;
   return { ...corpo, distancia };
 }
 
 /** Enquanto o planeta não é criado, ele acompanha a estrela. */
 export const trocarEstrela = (e: Escolhas, estrela: Estrela): Partial<Escolhas> =>
-  e.corpoCriado ? { estrela } : { estrela, corpo: corpoPara(estrela, e.corpo) };
+  e.corpoCriado || e.centro ? { estrela } : { estrela, corpo: corpoPara(estrela, e.corpo) };
 
 export const instanteDe = (e: Escolhas): Instante | null => e.fotos.find((f) => f.momentoMa === e.momento) ?? null;
 export const ultimoMomento = (e: Escolhas): number => e.fotos.at(-1)?.momentoMa ?? 0;
@@ -96,7 +103,7 @@ export function envelhecidos(e: Escolhas): { estrela: Estrela; corpo: Corpo; res
   };
 }
 
-const DO_COMECO = ['estrela', 'corpo', 'semente', 'crostaUnica'] as const, DO_MOMENTO = ['placas', 'giros', 'continentes'] as const;
+const DO_COMECO = ['estrela', 'corpo', 'centro', 'semente', 'crostaUnica'] as const, DO_MOMENTO = ['placas', 'giros', 'continentes'] as const;
 
 /**
  * Aplica uma mudança do usuário. O que vem depois dela no tempo deixa de valer:
@@ -115,15 +122,15 @@ export function mudarEscolhas(e: Escolhas, mudancas: Partial<Escolhas>): { novas
   if (e.momento && continentes) fotos[fotos.length - 1] = { ...fotos.at(-1)!, edicao: { ...mapasDe(novas), continentes } };
   return { novas: { ...novas, fotos, refazerAte: perde ? ultimo : e.refazerAte }, perde: perde ? 'depois' : 'nada' };
 }
-const SO_TEXTO = { estrela: 1, corpo: 1 };
+const SO_TEXTO = { estrela: 1, corpo: 1, centro: 1 };
 
 export function condicoesDasEscolhas(e: Escolhas): CondicoesDoPlaneta {
   const { estrela, corpo } = envelhecidos(e), dados = calcularEstrela(estrela);
-  return condicoesDe(corpo, dados, calcularMundo(corpo, estrela, dados));
+  return condicoesDe(corpo, calcularMundo(corpo, estrela, dados, e.centro));
 }
 
 function mesmasCondicoes(a: Escolhas, b: Escolhas): boolean {
-  if (a.estrela === b.estrela && a.corpo === b.corpo && instanteDe(a) === instanteDe(b)) return true;
+  if (a.estrela === b.estrela && a.corpo === b.corpo && a.centro === b.centro && instanteDe(a) === instanteDe(b)) return true;
   const x = condicoesDasEscolhas(a), y = condicoesDasEscolhas(b);
   return (Object.keys(x) as (keyof CondicoesDoPlaneta)[]).every((nome) => x[nome] === y[nome]);
 }

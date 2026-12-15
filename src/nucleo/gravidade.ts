@@ -6,6 +6,8 @@
  * para um cálculo com passo variável. Distâncias em UA, tempo em anos, massas em relação ao Sol.
  */
 import { ORBITA as O } from './constantes';
+import type { Estrela } from './estrela';
+import { centroDoHospedeiro, estrelasDoHospedeiro, lobulo, lugaresDasEstrelas, membrosDe, type Hospedeiro } from './estrelas';
 import { anoDe, GM_DO_SOL, limiteDaEstrela, movimentoEm, trajetoDe, type Astro, type Movimento, type Trajeto } from './orbitas';
 import type { Tarefa } from './tarefa';
 
@@ -16,7 +18,36 @@ export interface PedidoDeGravidade {
   astros: readonly Astro[];
   /** Momento das órbitas de onde a simulação parte. */
   anos: number;
+  /**
+   * Entre satélites, o planeta faz o papel da estrela, e passar desta distância, em UA, já é fuga: a estrela leva o satélite.
+   * Sem ela, foge quem se solta e passa de `ORBITA.fuga` vezes o tamanho do sistema.
+   */
+  fugaEm?: number;
+  /**
+   * Num sistema com mais de uma estrela, todas puxam, cada uma na própria órbita, que não muda. As posições contam a partir
+   * do centro do hospedeiro. Escolha: os planetas não puxam as estrelas.
+   */
+  estrelas?: { estrela: Estrela; em: Hospedeiro };
 }
+
+/** Distância em que um planeta sai do lado do hospedeiro: o lóbulo de Roche dele no ponto mais próximo das estrelas de fora. */
+export function saidaDoHospedeiro(e: Estrela, em: Hospedeiro): number | undefined {
+  const [b, c] = e.companheiras ?? [], m = [e.massa, ...(e.companheiras ?? []).map((q) => q.massa)], quem = estrelasDoHospedeiro(em);
+  let saida: number | undefined;
+  const nivel = (o: typeof b, dentro: number[], fora: number[]) => {
+    const meu = quem.filter((i) => [...dentro, ...fora].includes(i));
+    if (!o || !meu.length || meu.length === dentro.length + fora.length) return;
+    const lado = dentro.includes(meu[0]!) ? dentro : fora, outro = lado === dentro ? fora : dentro, soma = (l: number[]) => l.reduce((s, i) => s + m[i]!, 0);
+    const r = lobulo(soma(lado), soma(outro)) * o.distancia * (1 - o.excentricidade);
+    saida = Math.min(saida ?? Infinity, r);
+  };
+  nivel(b, [0], [1]);
+  nivel(c, [0, 1], [2]);
+  return saida;
+}
+
+/** Estrelas que puxam: gravidade, se fazem parte do hospedeiro e a distância de queda de cada planeta. */
+interface Puxadas { estrela: Estrela; em: Hospedeiro; gm: number[]; dentro: boolean[]; queda: number[][]; inicio: number; lugares: Float64Array }
 
 /** Números por astro em cada quadro: posição e velocidade em volta da estrela. */
 export const NUMEROS_POR_ASTRO = 6;
@@ -32,6 +63,10 @@ export interface Desfecho {
   /** Órbita de cada planeta que sobrou. O que resulta de uma colisão fica com o nome do maior. */
   restantes: { id: string; trajeto: Trajeto }[];
   ids: string[];
+  /** Entre satélites, o planeta em volta do qual eles giram. */
+  centro?: string;
+  /** Entre planetas, o hospedeiro deles. */
+  em?: Hospedeiro;
   /** A história inteira em poucos quadros, e os últimos momentos em detalhe. */
   resumo: Trecho;
   final: Trecho;
@@ -108,9 +143,11 @@ export class Simulacao {
   readonly #x0: Float64Array;
   readonly #v0: Float64Array;
   readonly #longe: number;
+  readonly #presoAte: boolean;
   readonly #em: boolean[];
+  readonly #puxadas: Puxadas | null;
 
-  constructor({ massaDaEstrela, raioDaEstrela, astros, anos }: PedidoDeGravidade) {
+  constructor({ massaDaEstrela, raioDaEstrela, astros, anos, fugaEm, estrelas }: PedidoDeGravidade) {
     const n = (this.n = astros.length);
     this.massa = massaDaEstrela;
     this.#gm = GM_DO_SOL * massaDaEstrela;
@@ -120,8 +157,18 @@ export class Simulacao {
     this.queda = Float64Array.from(astros, (a) => limiteDaEstrela(massaDaEstrela, raioDaEstrela, a.densidade));
     this.#perto = Float64Array.from(astros, (a, i) =>
       a.distancia * Math.max(O.encontroMinimo, O.encontro * Math.cbrt(this.m[i]! / (3 * massaDaEstrela))));
-    this.#longe = O.fuga * Math.max(...astros.map((a) => a.distancia * (1 + a.excentricidade)));
+    this.#longe = fugaEm ?? O.fuga * Math.max(...astros.map((a) => a.distancia * (1 + a.excentricidade)));
+    this.#presoAte = fugaEm !== undefined;
     this.#em = astros.map(() => false);
+    this.#puxadas = null;
+    if (estrelas?.estrela.companheiras?.length) {
+      const membros = membrosDe(estrelas.estrela), quem = estrelasDoHospedeiro(estrelas.em);
+      this.#puxadas = {
+        ...estrelas, inicio: anos, lugares: new Float64Array(3 * membros.length),
+        gm: membros.map((q) => GM_DO_SOL * q.estrela.massa), dentro: membros.map((_, i) => quem.includes(i)),
+        queda: membros.map((q) => astros.map((a) => limiteDaEstrela(q.estrela.massa, q.dados.borda, a.densidade))),
+      };
+    }
     astros.forEach((a, i) => {
       const { p, v } = movimentoEm(a, massaDaEstrela, anos, this.#gm + GM_DO_SOL * this.m[i]!);
       this.x.set(p, 3 * i); this.v.set(v, 3 * i);
@@ -172,13 +219,14 @@ export class Simulacao {
   conferirFuga(): void {
     for (let i = 0; i < this.n && !this.fim; i++) {
       const { p, v } = this.movimento(i), r = Math.hypot(...p);
-      if (r > this.#longe && Math.hypot(...v) ** 2 / 2 > this.#gm / r && p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0) this.fim = { tipo: 'fuga', quem: [i] };
+      if (r > this.#longe && (this.#presoAte || (Math.hypot(...v) ** 2 / 2 > this.#gm / r && p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0))) this.fim = { tipo: 'fuga', quem: [i] };
     }
   }
 
   passo(): void {
     const { n, x, v, dt } = this, x0 = this.#x0, v0 = this.#v0, em = this.#em;
     this.#empurrar(dt / 2);
+    this.#puxar(dt / 2, this.anos);
     this.#arrastar(dt / 2);
     x0.set(x); v0.set(v);
     for (let i = 0; i < n; i++) { andar(x, v, 3 * i, this.#gm, dt); em[i] = false; }
@@ -189,8 +237,47 @@ export class Simulacao {
     }
     if (algum) this.#encontro();
     if (!this.fim) this.#conferirQueda(x0, v0);
-    if (!this.fim) { this.#arrastar(dt / 2); this.#empurrar(dt / 2); }
+    if (!this.fim) this.#cairNasEstrelas(this.anos + dt);
+    if (!this.fim) { this.#arrastar(dt / 2); this.#empurrar(dt / 2); this.#puxar(dt / 2, this.anos + dt); }
     this.anos += dt;
+  }
+
+  /** Onde cada estrela está, a partir do centro do hospedeiro. */
+  #lugares(anos: number): Float64Array {
+    const p = this.#puxadas!, todas = lugaresDasEstrelas(p.estrela, p.inicio + anos), centro = centroDoHospedeiro(p.estrela, p.em, 0, todas);
+    todas.forEach((q, i) => { for (let k = 0; k < 3; k++) p.lugares[3 * i + k] = q[k]! - centro[k]!; });
+    return p.lugares;
+  }
+
+  /**
+   * O puxão das estrelas menos o que a elipse de cada planeta já conta: a do hospedeiro, como se ele estivesse no centro.
+   * As de fora também puxam o hospedeiro, e isso é tirado (termo indireto).
+   */
+  #puxar(dt: number, anos: number): void {
+    const p = this.#puxadas;
+    if (!p) return;
+    const { n, x, v } = this, l = this.#lugares(anos), gmCentro = this.#gm;
+    for (let i = 0; i < n; i++) {
+      const a = x[3 * i]!, b = x[3 * i + 1]!, c = x[3 * i + 2]!, r = Math.sqrt(a * a + b * b + c * c), f = gmCentro / (r * r * r);
+      let fa = f * a, fb = f * b, fc = f * c;
+      p.gm.forEach((gm, j) => {
+        const da = a - l[3 * j]!, db = b - l[3 * j + 1]!, dc = c - l[3 * j + 2]!, d = Math.sqrt(da * da + db * db + dc * dc), g = gm / (d * d * d);
+        fa -= g * da; fb -= g * db; fc -= g * dc;
+        if (p.dentro[j]) return;
+        const R = Math.hypot(l[3 * j]!, l[3 * j + 1]!, l[3 * j + 2]!), h = gm / (R * R * R);
+        fa -= h * l[3 * j]!; fb -= h * l[3 * j + 1]!; fc -= h * l[3 * j + 2]!;
+      });
+      v[3 * i]! += fa * dt; v[3 * i + 1]! += fb * dt; v[3 * i + 2]! += fc * dt;
+    }
+  }
+
+  /** Planeta perto demais de alguma estrela: engolido ou despedaçado. */
+  #cairNasEstrelas(anos: number): void {
+    const p = this.#puxadas;
+    if (!p) return;
+    const { n, x } = this, l = this.#lugares(anos);
+    for (let i = 0; i < n; i++) for (let j = 0; j < p.gm.length; j++)
+      if (Math.hypot(x[3 * i]! - l[3 * j]!, x[3 * i + 1]! - l[3 * j + 1]!, x[3 * i + 2]! - l[3 * j + 2]!) < p.queda[j]![i]!) { this.fim = { tipo: 'queda', quem: [i] }; return; }
   }
 
   #aproximacao(xa: Float64Array, va: Float64Array, xb: Float64Array, vb: Float64Array, i: number, j: number, dt: number): number {

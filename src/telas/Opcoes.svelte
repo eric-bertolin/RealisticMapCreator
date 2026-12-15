@@ -1,7 +1,8 @@
 <script lang="ts" generics="V extends string">
   /** Grupo de opções em que só uma vale, mostrado como botões lado a lado. */
-  interface Props { nome: string; opcoes: readonly (readonly [V, string])[]; valor: V; aoMudar: (valor: V) => void }
-  let { nome, opcoes, valor, aoMudar }: Props = $props();
+  /** `parado`: só mostra, sem deixar mudar. */
+  interface Props { nome: string; opcoes: readonly (readonly [V, string])[]; valor: V; aoMudar: (valor: V) => void; parado?: boolean }
+  let { nome, opcoes, valor, aoMudar, parado = false }: Props = $props();
   const id = $props.id();
 </script>
 
@@ -10,7 +11,7 @@
   <div>
     {#each opcoes as [v, rotulo] (v)}
       <label>
-        <input type="radio" name={id} value={v} checked={valor === v} onchange={() => aoMudar(v)} />
+        <input type="radio" name={id} value={v} checked={valor === v} disabled={parado} onchange={() => aoMudar(v)} />
         <span>{rotulo}</span>
       </label>
     {/each}

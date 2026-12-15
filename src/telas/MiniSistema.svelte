@@ -22,7 +22,7 @@
   $effect(() => {
     if (!vista) return;
     const { massa } = sessao.sistema.estrela, perto = Math.min(...sessao.criados.map((p) => p.corpo.distancia));
-    vista.mostrar({ estrela: sessao.dadosDaEstrela, massaDaEstrela: massa, astros: astrosNaTela(sessao) });
+    vista.mostrar({ estrela: sessao.estrelaDeHoje, astros: astrosNaTela(sessao), cinturoes: sessao.sistema.cinturoes, cometas: sessao.sistema.cometas });
     vista.velocidade = Number.isFinite(perto) ? (Math.sqrt(perto ** 3 / massa) * 365.25) / VOLTA_S : 0;
     vestidor.vestir(sessao, vista);
   });

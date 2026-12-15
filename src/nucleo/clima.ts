@@ -15,7 +15,7 @@ import {
   GRADE_GROSSA, areasDaFace, celulaNaGradeMenor, comMoldura, criarAmostra, ler, localizar, tabelas, totalDeCelulas,
 } from './grade';
 import { calcularEstrela, type Estrela } from './estrela';
-import { calcularMundo, condicoesDe, estadoDaAgua, mudarGas, type Corpo, type EstadoDaAgua, type Termometro } from './mundo';
+import { calcularMundo, condicoesDe, estadoDaAgua, mudarGas, type Centro, type Corpo, type EstadoDaAgua, type Termometro } from './mundo';
 import { prepararRadiacao, type TabelasDeRadiacao } from './radiacao';
 import type { AguaDoClima } from './rios';
 import type { Tarefa } from './tarefa';
@@ -132,13 +132,13 @@ export function* estimarClima(o: { condicoes: CondicoesDoPlaneta; terra: number;
 const MEDIA_BOA = 15, CO2_DA_BUSCA = [1e-6, 0.3] as const;
 
 /** CO₂ que deixa o planeta com clima ameno. Sem solução, devolve o valor que chega mais perto. */
-export function* acharCo2(o: { corpo: Corpo; estrela: Estrela; terra: number; tabelas: TabelasDeRadiacao }): Tarefa<number> {
+export function* acharCo2(o: { corpo: Corpo; estrela: Estrela; terra: number; tabelas: TabelasDeRadiacao; centro?: Centro | null }): Tarefa<number> {
   const dados = calcularEstrela(o.estrela), VOLTAS = 9;
   let [a, b] = CO2_DA_BUSCA.map(Math.log) as [number, number];
   for (let volta = 0; volta < VOLTAS; volta++) {
     const meio = (a + b) / 2, corpo = mudarGas(o.corpo, 'co2', Math.exp(meio));
     const { media } = yield* estimarClima({
-      condicoes: condicoesDe(corpo, dados, calcularMundo(corpo, o.estrela, dados)), terra: o.terra, tabelas: o.tabelas,
+      condicoes: condicoesDe(corpo, calcularMundo(corpo, o.estrela, dados, o.centro)), terra: o.terra, tabelas: o.tabelas,
     });
     if (media < MEDIA_BOA) a = meio; else b = meio;
   }

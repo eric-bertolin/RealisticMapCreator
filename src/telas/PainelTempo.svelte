@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { vidaMaisCurta } from '../nucleo/estrela';
   import { onMount } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
   import { textos } from '../textos';
@@ -16,8 +17,7 @@
 
   const e = $derived(sessao.escolhas), resumo = $derived(sessao.instante?.resumo);
   const momento = $derived(sessao.visto?.momento ?? e.momento);
-  const comeco = $derived(sessao.dadosDoInicio);
-  const acabou = $derived(sessao.hoje.estrela.idade > comeco.vida);
+  const acabou = $derived(sessao.hoje.estrela.idade > vidaMaisCurta(sessao.estrela));
   const eventos = $derived(e.fotos.filter((f) => f.momentoMa <= momento).flatMap((f) => f.resumo.eventos)
     .filter((v) => v.tipo !== 'sumiu').reverse());
 

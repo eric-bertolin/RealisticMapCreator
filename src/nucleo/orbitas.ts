@@ -3,9 +3,11 @@
  * para onde mover um deles. Distâncias em UA, tempo em anos, ângulos em graus.
  * O plano de referência é x, y, com z para cima.
  */
+import { limiteDosSatelites, type Aneis } from './astros';
 import { ORBITA as O } from './constantes';
 import { limitar } from './esfera';
 import type { DadosDaEstrela, Estrela } from './estrela';
+import type { Hospedeiro } from './estrelas';
 import { calcularMundo, type Corpo } from './mundo';
 
 /** O lugar da órbita no espaço. Não muda o clima, então não faz parte de `Corpo`. */
@@ -24,7 +26,11 @@ export const ORBITA_PLANA: Orbita = { periastro: 0, posicao: 0, plano: 0, no: 0 
 export interface Trajeto extends Orbita { readonly distancia: number; readonly excentricidade: number }
 
 /** Um planeta visto só pela gravidade. Massa e raio em relação à Terra. */
-export interface Astro extends Trajeto { readonly id: string; readonly massa: number; readonly raio: number; readonly densidade: number }
+export interface Astro extends Trajeto {
+  readonly id: string; readonly massa: number; readonly raio: number; readonly densidade: number;
+  /** Num sistema com mais de uma estrela, em volta de quem gira. */
+  readonly em?: Hospedeiro;
+}
 
 export type Ponto = [x: number, y: number, z: number];
 export interface Movimento { p: Ponto; v: Ponto }
@@ -35,7 +41,7 @@ export const GM_DO_SOL = 4 * Math.PI ** 2;
 
 export const astroDe = (id: string, c: Corpo, orbita: Orbita, estrela: Estrela, dados: DadosDaEstrela): Astro => {
   const { raio, densidade } = calcularMundo(c, estrela, dados);
-  return { id, massa: c.massa, raio, densidade, distancia: c.distancia, excentricidade: c.excentricidade, ...orbita };
+  return { id, massa: c.massa, raio, densidade, distancia: c.distancia, excentricidade: c.excentricidade, ...orbita, ...(c.em && { em: c.em }) };
 };
 
 export const anoDe = (distancia: number, massaDaEstrela: number): number => Math.sqrt(distancia ** 3 / massaDaEstrela);
@@ -119,11 +125,18 @@ export function folgaEntre(a: Astro, b: Astro, massaDaEstrela: number): number {
   return (periastroDe(fora) - afastamento(dentro)) / hillMutuo(a, b, massaDaEstrela);
 }
 
-/** `cruzam` e `perto` terminam em colisão ou fuga. `apertado` é só um risco a longo prazo. */
-export type Problema =
-  | { tipo: 'estrela'; nivel: 'grave'; ids: [string] }
+/**
+ * `cruzam` e `perto` terminam em colisão ou fuga. `apertado` é só um risco a longo prazo. Entre satélites, `centro` é o
+ * planeta: `estrela` quer dizer que o satélite seria despedaçado por ele, `longe`, que escaparia, e `anel`, que passa pelos anéis.
+ */
+export type Problema = (
+  | { tipo: 'estrela' | 'longe'; nivel: 'grave'; ids: [string] }
+  /** Fora da faixa estável do hospedeiro: perto demais do par, ou longe demais da estrela, que a outra puxa. */
+  | { tipo: 'estrelas'; nivel: 'grave'; ids: [string]; lado: 'dentro' | 'fora' }
+  | { tipo: 'anel'; nivel: 'aviso'; ids: [string] }
   | { tipo: 'cruzam' | 'perto'; nivel: 'grave'; ids: [string, string]; folga: number }
-  | { tipo: 'apertado'; nivel: 'aviso'; ids: [string, string]; folga: number };
+  | { tipo: 'apertado'; nivel: 'aviso'; ids: [string, string]; folga: number }
+) & { centro?: string };
 
 /** Confere as regras de estabilidade. Os mais graves vêm antes. `folgado` pede também a dois planetas a folga de três. */
 export function avaliarOrbitas(astros: readonly Astro[], massaDaEstrela: number, raioDaEstrela: number, folgado = astros.length > 2): Problema[] {
@@ -138,16 +151,36 @@ export function avaliarOrbitas(astros: readonly Astro[], massaDaEstrela: number,
   return saida.sort((a, b) => Number(b.nivel === 'grave') - Number(a.nivel === 'grave'));
 }
 
+/** Planeta visto pelos satélites dele. Massa, raio e densidade em relação à Terra; distância até a estrela em UA. */
+export interface Planetario { id: string; massa: number; raio: number; densidade: number; distancia: number; excentricidade: number; aneis: Aneis | null }
+
+/** As mesmas regras entre os satélites de um planeta, mais o limite em que ele os segura e os anéis. Distâncias em UA, a partir dele. */
+export function avaliarSatelites(luas: readonly Astro[], p: Planetario, massaDaEstrela: number, folgado = luas.length > 2): Problema[] {
+  const saida: Problema[] = avaliarOrbitas(luas, p.massa * O.massaDaTerra, (p.raio * O.raioDaTerra) / O.raioDoSol, folgado);
+  for (const a of luas) {
+    if (a.distancia * (1 + a.excentricidade) > limiteDosSatelites(p, massaDaEstrela, a.excentricidade)) saida.push({ tipo: 'longe', nivel: 'grave', ids: [a.id] });
+    else if (p.aneis && periastroDe(a) < p.aneis.externo * p.raio * O.raioDaTerra && afastamento(a) > p.aneis.interno * p.raio * O.raioDaTerra)
+      saida.push({ tipo: 'anel', nivel: 'aviso', ids: [a.id] });
+  }
+  return saida.map((q) => ({ ...q, centro: p.id })).sort((a, b) => Number(b.nivel === 'grave') - Number(a.nivel === 'grave'));
+}
+
+export type Avaliacao = (astros: readonly Astro[], folgado?: boolean) => Problema[];
+
 /**
  * Distância mais próxima da atual em que este planeta não tem nenhum aviso, ou nulo se não houver. Prefere um lugar
  * em que outro planeta, criado depois, não traga aviso.
  */
 export function distanciaEstavel(
-  astros: readonly Astro[], id: string, massaDaEstrela: number, raioDaEstrela: number, [menor, maior]: readonly [number, number],
+  astros: readonly Astro[], id: string, massaDaEstrela: number, raioDaEstrela: number, faixa: readonly [number, number],
 ): number | null {
+  return distanciaSemProblema(astros, id, (a, folgado) => avaliarOrbitas(a, massaDaEstrela, raioDaEstrela, folgado), faixa);
+}
+
+export function distanciaSemProblema(astros: readonly Astro[], id: string, avaliar: Avaliacao, [menor, maior]: readonly [number, number]): number | null {
   const este = astros.find((a) => a.id === id)!, PASSO = 1.005;
   const serve = (distancia: number, folgado?: boolean) => distancia >= menor && distancia <= maior
-    && !avaliarOrbitas(astros.map((a) => (a === este ? { ...a, distancia } : a)), massaDaEstrela, raioDaEstrela, folgado).some((p) => (p.ids as string[]).includes(id));
+    && !avaliar(astros.map((a) => (a === este ? { ...a, distancia } : a)), folgado).some((p) => (p.ids as string[]).includes(id));
   for (const folgado of [true, undefined]) {
     if (serve(este.distancia, folgado)) return este.distancia;
     for (let k = 1, longe = PASSO; longe < maior / menor; k++, longe = PASSO ** k)

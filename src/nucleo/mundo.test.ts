@@ -12,7 +12,7 @@ import { concluir } from './tarefa';
 
 const terra = 0.29;
 function avaliar(corpo: Corpo, estrela: Estrela = SOL) {
-  const dados = calcularEstrela(estrela), mundo = calcularMundo(corpo, estrela, dados), condicoes = condicoesDe(corpo, dados, mundo);
+  const dados = calcularEstrela(estrela), mundo = calcularMundo(corpo, estrela, dados), condicoes = condicoesDe(corpo, mundo);
   const termometro = concluir(estimarClima({ condicoes, terra, tabelas: lerTabelas() }));
   const s = { corpo, estrela, dados, mundo, agua: 1, crostaUnica: false, termometro };
   return { mundo, condicoes, termometro, vida: avaliarVida(s, avaliarEstrela(estrela, dados).permite), humanos: avaliarHumanos(s) };
@@ -97,6 +97,7 @@ describe('planeta', () => {
       expect(r.vida.nivel, JSON.stringify({ estrela, corpo, ...r })).not.toBe('grave');
       const l = limitesDoCorpo(corpo, dados, true);
       for (const [nome, [menor, maior]] of Object.entries(l)) {
+        if (nome === 'gelo') continue; // só os anões têm parte de gelo
         const v = corpo[nome as keyof typeof l];
         expect(v, nome).toBeGreaterThanOrEqual(menor * 0.999); expect(v, nome).toBeLessThanOrEqual(maior * 1.001);
       }

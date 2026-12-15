@@ -57,7 +57,7 @@ describe('estrela', () => {
       const e = sortearEstrela(criarSorteio(`s${i}`, 'estrela'), true);
       expect(avaliarEstrela(e).permite).toBe(true);
       expect(ajustarEstrela(e, true)).toEqual(e);
-      const livre = sortearEstrela(criarSorteio(`s${i}`, 'estrela'), false), l = limitesDaEstrela(livre.massa, false);
+      const livre = sortearEstrela(criarSorteio(`s${i}`, 'estrela'), false), l = limitesDaEstrela(livre, false);
       expect(livre.idade).toBeGreaterThanOrEqual(l.idade[0]); expect(livre.idade).toBeLessThanOrEqual(l.idade[1]);
       for (const v of Object.values(calcularEstrela(livre))) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
     }

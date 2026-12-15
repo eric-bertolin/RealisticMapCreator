@@ -7,6 +7,8 @@
   import type { Galaxia as DadosDaGalaxia, Lugar as LugarNaGalaxia } from '../nucleo/galaxia';
   import { GRADE_MEDIA } from '../nucleo/grade';
   import { textos } from '../textos';
+  import { raioDoCorpo, tipoDe } from '../nucleo/mundo';
+  import { aparenciaDe, numeroDaSemente } from '../visual/corpos';
   import { Globo } from '../visual/globo';
   import Ajustes from './Ajustes.svelte';
   import CriarGalaxia from './CriarGalaxia.svelte';
@@ -49,6 +51,10 @@
     clima: sessao.relevoAtual && sessao.clima !== null,
     tempo: sessao.ultimo > 0,
   });
+  /** Gasosos e anões só têm a primeira etapa. */
+  const rochoso = $derived(sessao.tipo === 'rochoso');
+  const etapasDoTipo = $derived(rochoso ? etapas : etapas.filter(([nome]) => nome === 'planeta'));
+  $effect(() => { if (!rochoso && etapa !== 'planeta') etapa = 'planeta'; });
   const emDesenho = $derived(etapa === 'placas' || etapa === 'continentes');
   /** O relevo só substitui o desenho na própria etapa, e quando é deste desenho. */
   const desenhando = $derived(emDesenho || sessao.visto !== null || !sessao.relevo || !sessao.relevoAtual);
@@ -70,14 +76,32 @@
   $effect(() => { if (globo && sessao.relevo) globo.mostrarRelevo(sessao.relevo); });
   $effect(() => { globo?.mostrarClima(sessao.clima); });
   $effect(() => { sessao.estimar(); });
-  $effect(() => { if (globo) globo.cena = lugar !== 'planeta' ? 'estrela' : !desenhando ? 'relevo' : etapa === 'planeta' ? 'previa' : 'desenho'; });
+  $effect(() => { if (globo) globo.cena = lugar !== 'planeta' ? 'estrela' : !rochoso ? 'corpo' : !desenhando ? 'relevo' : etapa === 'planeta' ? 'previa' : 'desenho'; });
   $effect(() => { globo?.mostrarEstrela(sessao.dadosDaEstrela); });
+  $effect(() => {
+    const { escolhas: e, mundo: m, corpo: c, tipo } = sessao;
+    globo?.mostrarCorpo(tipo === 'rochoso' ? null
+      : aparenciaDe({ tipo, massa: c.massa, gelo: c.gelo ?? 0, semente: e.semente, raio: m.raio, giro: m.giro, equilibrio: m.equilibrio }));
+  });
+  $effect(() => {
+    const { escolhas: e, mundo: m } = sessao;
+    globo?.mostrarArredores({
+      raio: m.raio, semente: numeroDaSemente(e.semente), aneis: e.aneis,
+      luas: sessao.satelites.filter((l) => l.corpoCriado).map((l) => {
+        const raio = raioDoCorpo(l.corpo);
+        return {
+          id: l.id, raio, distancia: l.corpo.distancia, excentricidade: l.corpo.excentricidade, posicao: l.orbita.posicao,
+          aparencia: aparenciaDe({ tipo: tipoDe(l.corpo), massa: l.corpo.massa, gelo: l.corpo.gelo ?? 0, semente: l.semente, raio, giro: 24, equilibrio: 200 }),
+        };
+      }),
+    });
+  });
   $effect(() => {
     const { condicoes, mundo, agua, estimativa } = sessao;
     globo?.mostrarMundo({ ...condicoes, campo: mundo.campo, seco: agua === 'vapor', faixas: estimativa?.faixas ?? null });
   });
   $effect(() => { if (sessao.pergunta) passado.showModal(); else passado.close(); });
-  $effect(() => { if (globo) globo.emMapa = emMapa; });
+  $effect(() => { if (globo) globo.emMapa = emMapa && rochoso; });
   $effect(() => { if (globo) globo.girando = girando && lugar === 'planeta'; });
   $effect(() => { if (globo) globo.margemDireita = margem; });
 
@@ -119,13 +143,16 @@
     irPara('planeta');
     if (outro) etapa = 'planeta';
     const gerado = await pronto;
-    if (!outro || sessao.aberto !== id || etapa !== 'planeta') return;
+    if (!outro || sessao.aberto !== id || etapa !== 'planeta' || sessao.tipo !== 'rochoso') return;
     escolherEtapa(gerado ? 'relevo' : etapas.find(([nome]) => !feitas[nome])?.[0] ?? 'planeta');
   }
   async function criarPlaneta() {
     await sessao.novoPlaneta();
     etapa = 'planeta';
     irPara('planeta');
+  }
+  async function criarSatelite() {
+    if (await sessao.novoSatelite(sessao.escolhas.id)) etapa = 'planeta';
   }
   async function criarInstavel() {
     await tick();
@@ -181,10 +208,10 @@
     {#if lugar === 'planeta' || (lugar === 'estrela' && sessao.sistema.estrelaCriada)}
       <button type="button" onclick={() => irPara('sistema')}>{t.verSistema}</button>
     {/if}
-    {#if lugar === 'planeta' && (desenhando || !emMapa)}
+    {#if lugar === 'planeta' && (desenhando || !emMapa || !rochoso)}
       <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
     {/if}
-    {#if lugar === 'planeta' && !desenhando}
+    {#if lugar === 'planeta' && !desenhando && rochoso}
       <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
     {/if}
     <Ajustes />
@@ -212,7 +239,7 @@
 <aside class="painel">
   <h1>{sessao.escolhas.nome}</h1>
   <nav>
-    {#each etapas as [nome, rotulo], i (nome)}
+    {#each etapasDoTipo as [nome, rotulo], i (nome)}
       <button type="button" class:ativa={etapa === nome} aria-current={etapa === nome ? 'step' : undefined}
         disabled={nome !== 'planeta' && !sessao.escolhas.corpoCriado}
         onclick={() => escolherEtapa(nome)}>
@@ -232,7 +259,7 @@
   {:else}
     {#if sessao.escolhas.momento && etapa === 'planeta'}<p class="aviso">{textos.tempo.valeNoComeco(sessao.escolhas.momento)}</p>
     {:else if sessao.escolhas.momento && emDesenho}<p class="aviso">{textos.tempo.editando(sessao.escolhas.momento)}</p>{/if}
-    {#if etapa === 'planeta'}<PainelPlaneta {sessao} {criarInstavel} seguir={() => escolherEtapa('placas')} />
+    {#if etapa === 'planeta'}<PainelPlaneta {sessao} {criarInstavel} {criarSatelite} abrir={(id) => void abrirPlaneta(id)} seguir={() => escolherEtapa('placas')} />
     {:else if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
     {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />

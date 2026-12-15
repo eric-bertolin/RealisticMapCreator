@@ -4,14 +4,15 @@ import { blocosDoPlaneta, criarSave, VERSAO_DOS_CALCULOS } from '../armazenament
 import type { Desfecho } from '../nucleo/gravidade';
 import { simularGravidade } from '../nucleo/gravidade';
 import { calcularEstrela } from '../nucleo/estrela';
-import { TERRA_DE_HOJE } from '../nucleo/mundo';
+import { calcularMundo, TERRA_DE_HOJE } from '../nucleo/mundo';
 import { concluir } from '../nucleo/tarefa';
 import { VIA_LACTEA, LUGAR_DO_SOL } from '../nucleo/galaxia';
 import { Conversor, type Gerado } from './conversor';
 import { LinhaDeAcoes } from './linhaDeAcoes';
 import { escolhasIniciais, mudarEscolhas, type Escolhas, type Instante } from './planeta';
 import {
-  alcance, aplicarDesfecho, astrosDe, atrasado, comPlanetaNovo, distanciaCorrigida, mudarEstrela, nomeLivre, problemasDe, sistemaInicial, trocarPlaneta, type Sistema,
+  acertarSatelites, alcance, avisosDosPequenos, comCinturaoNovo, comCometaNovo, aplicarDesfecho, astrosDe, atrasado, comPlanetaNovo, comSateliteNovo, distanciaCorrigida, faixaDoSatelite, mudarEstrela, nomeLivre,
+  problemasDe, problemasDosSatelites, satelitesDe, semCompanheira, sistemaInicial, todosOsProblemas, trocarPlaneta, type Sistema,
 } from './sistema';
 
 const planeta = (nome: string, distancia: number, massa = 1, mais: Partial<Escolhas> = {}): Escolhas => ({
@@ -159,6 +160,116 @@ describe('planetas do sistema', () => {
   });
 });
 
+describe('satélites e anéis', () => {
+  const gigante = planeta('J', 5.2, 317.8, { corpo: { ...TERRA_DE_HOJE, tipo: 'gasoso', massa: 317.8, distancia: 5.2, dia: 9.9 }, placas: null, continentes: null });
+  /** Um sistema com o gigante e `n` satélites confirmados. */
+  const comLuas = (n: number, base = com(gigante)): Sistema => {
+    let s = base;
+    for (let i = 0; i < n; i++) {
+      const { sistema, id } = comSateliteNovo(s, gigante.id, `J ${i + 1}`);
+      s = { ...sistema, planetas: sistema.planetas.map((p) => (p.id === id ? { ...p, corpoCriado: true } : p)) };
+    }
+    return s;
+  };
+
+  it('um satélite novo nasce preso ao planeta, dentro da faixa e sem problemas', () => {
+    const s = comLuas(4), luas = satelitesDe(s, gigante.id), [menor, maior] = faixaDoSatelite(s, gigante.id);
+    expect(luas.map((l) => l.nome)).toEqual(['J 1', 'J 2', 'J 3', 'J 4']);
+    for (const l of luas) {
+      expect(l.centro).toEqual({ id: gigante.id, massa: 317.8, distancia: 5.2, excentricidade: gigante.corpo.excentricidade });
+      expect(l.corpo.distancia).toBeGreaterThanOrEqual(menor);
+      expect(l.corpo.distancia).toBeLessThanOrEqual(maior);
+    }
+    expect(todosOsProblemas(s)).toEqual([]);
+    expect(astrosDe(s).map((a) => a.id)).toEqual([gigante.id]); // satélites não entram nas órbitas da estrela
+  });
+
+  it('avisa do satélite longe demais e do que cruza os anéis', () => {
+    const s = comLuas(1), [l] = satelitesDe(s, gigante.id);
+    const longe = trocarPlaneta(s, { ...l!, corpo: { ...l!.corpo, distancia: 0.3 } });
+    expect(problemasDosSatelites(longe, gigante.id)).toMatchObject([{ tipo: 'longe', nivel: 'grave', ids: [l!.id], centro: gigante.id }]);
+    const raio = 11.2 * 4.26e-5, comAnel = trocarPlaneta(s, { ...s.planetas[0]!, aneis: { interno: 1.2, externo: 2.2, gelo: 1, densidade: 0.7 } });
+    const noAnel = trocarPlaneta(comAnel, { ...l!, corpo: { ...l!.corpo, distancia: 2 * raio } });
+    expect(problemasDosSatelites(noAnel, gigante.id).map((p) => p.tipo)).toContain('anel');
+  });
+
+  it('o satélite acompanha o planeta, e some com ele', () => {
+    const s = comLuas(2), j = s.planetas[0]!;
+    const maior = trocarPlaneta(s, { ...j, corpo: { ...j.corpo, massa: 400, distancia: 6 } });
+    for (const l of satelitesDe(maior, j.id)) expect(l.centro).toMatchObject({ massa: 400, distancia: 6 });
+    expect(acertarSatelites({ ...s, planetas: s.planetas.filter((p) => p !== j) }).planetas).toEqual([]);
+  });
+
+  it('salvar e abrir guarda o planeta de cada satélite e os anéis', () => {
+    const s0 = comLuas(1), aneis = { interno: 1.3, externo: 2.2, gelo: 0.8, densidade: 0.5 };
+    const s = trocarPlaneta(s0, { ...s0.planetas[0]!, aneis });
+    const { save, blocos } = new Conversor(criarSave('g')).paraSave(s, () => null);
+    const aberto = deArquivo(paraArquivo(save, blocos)), c = new Conversor(aberto.save), lido = c.deSave(s.id)!;
+    const [j, l] = lido.planetas.map((p) => c.abrir(p, aberto.blocos)!.escolhas);
+    expect(j!.aneis).toEqual(aneis);
+    expect(l!.centro).toEqual(s.planetas[1]!.centro);
+    expect(l!.corpo).toEqual(s.planetas[1]!.corpo);
+  });
+});
+
+describe('cinturões e cometas', () => {
+  it('nascem sem avisos num sistema parecido com o Solar, e voltam iguais do save', () => {
+    let s = com(planeta('Terra', 1), planeta('Júpiter', 5.2, 317.8));
+    s = comCinturaoNovo(s, 'Principal').sistema;
+    expect(s.cinturoes[0]).toMatchObject({ interno: 2.2, externo: 3.3 });
+    s = comCometaNovo(s, 'Halley').sistema;
+    expect(s.cometas[0]).toMatchObject({ periastro: 0.586, afastamento: 35.1 });
+    expect(avisosDosPequenos(s).map((a) => [a.tipo, a.planetas.length])).toEqual([['cruza', 2]]);
+    s = comCometaNovo(s, 'Outro').sistema; // os seguintes são sorteados
+    expect(s.cometas[1]!.periastro).not.toBe(0.586);
+    const { save, blocos } = new Conversor(criarSave('g')).paraSave(s, () => null);
+    const lido = new Conversor(deArquivo(paraArquivo(save, blocos)).save).deSave(s.id)!;
+    expect(lido.cinturoes).toEqual(s.cinturoes);
+    expect(lido.cometas).toEqual(s.cometas);
+  });
+});
+
+describe('duas e três estrelas', () => {
+  const companheira = (massa: number, distancia: number) => ({ tipo: 'estrela' as const, massa, distancia, excentricidade: 0, periastro: 0, posicao: 0, plano: 0, no: 0 });
+
+  it('um planeta novo num par próximo gira em volta das duas, e um longe demais da estrela dele ganha aviso e Corrigir', () => {
+    const par = { ...sistemaInicial(), estrelaCriada: true, estrela: { ...sistemaInicial().estrela, companheiras: [companheira(0.8, 0.1)] } };
+    const { sistema, id } = comPlanetaNovo(par, 'Terra');
+    expect(sistema.planetas[0]!.corpo.em).toBe('AB');
+    expect(problemasDe(sistema, astrosDe(sistema))).toEqual([]);
+    // Num par largo, fica em volta da primeira; levado para longe, recebe o aviso, e o Corrigir o traz de volta.
+    const largo = { ...par, estrela: { ...par.estrela, companheiras: [companheira(0.8, 20)] } }, s = comPlanetaNovo(largo, 'Terra').sistema;
+    expect(s.planetas[0]!.corpo.em).toBeUndefined();
+    const longe = trocarPlaneta(s, { ...s.planetas[0]!, corpoCriado: true, corpo: { ...s.planetas[0]!.corpo, distancia: 6 } });
+    expect(problemasDe(longe, astrosDe(longe))).toMatchObject([{ tipo: 'estrelas', lado: 'fora' }]);
+    const perto = distanciaCorrigida(longe, astrosDe(longe), longe.planetas[0]!.id)!;
+    expect(perto).toBeLessThan(6);
+    expect(id).toBeTruthy();
+  });
+
+  it('excluir uma companheira tira quem girava em volta dela e muda quem girava em volta do par', () => {
+    const estrela = { ...sistemaInicial().estrela, companheiras: [companheira(0.5, 30), companheira(0.4, 600)] };
+    let s: Sistema = { ...com(planeta('A1', 1), planeta('B1', 1, 1, { corpo: { ...TERRA_DE_HOJE, em: 'B' } }), planeta('AB1', 100, 1, { corpo: { ...TERRA_DE_HOJE, distancia: 100, em: 'AB' } }),
+      planeta('C1', 1, 1, { corpo: { ...TERRA_DE_HOJE, em: 'C' } })), estrela };
+    s = comCinturaoNovo(s, 'Cinturão').sistema;
+    const sem = semCompanheira(s, 1);
+    expect(sem.estrela.companheiras).toEqual([companheira(0.4, 600)]);
+    expect(sem.planetas.map((p) => [p.nome, p.corpo.em])).toEqual([['A1', undefined], ['AB1', undefined], ['C1', 'B']]);
+    expect(semCompanheira(semCompanheira(s, 2), 1).estrela.companheiras).toBeUndefined();
+  });
+
+  it('a estrela com companheiras e os hospedeiros voltam iguais do save', () => {
+    const estrela = { massa: 10, idade: 3, metais: 0, tipo: 'buracoNegro' as const, companheiras: [{ ...companheira(1, 40), tipo: 'anaBranca' as const, massa: 0.6 }] };
+    let s: Sistema = { ...com(planeta('Terra', 1, 1, { corpo: { ...TERRA_DE_HOJE, em: 'B' } })), estrela };
+    s = comCometaNovo(s, 'Cometa').sistema;
+    const { save, blocos } = new Conversor(criarSave('g')).paraSave(s, () => null);
+    const lido = new Conversor(deArquivo(paraArquivo(save, blocos)).save).deSave(s.id)!;
+    expect(lido.estrela).toEqual(estrela);
+    expect(lido.planetas[0]!.corpo.em).toBe('B');
+    expect(lido.cometas).toEqual(s.cometas);
+  });
+});
+
 describe('save da versão 5, feito pelo programa da parte 6', () => {
   it('abre na Via Láctea, no lugar do Sol, com a estrela, os planetas e a história iguais', async () => {
     const { readFileSync } = await import('node:fs');
@@ -174,5 +285,28 @@ describe('save da versão 5, feito pelo programa da parte 6', () => {
     expect(Array.from(velha!.escolhas.placas!)).toEqual(Array.from({ length: 96 }, (_, i) => i % 3));
     expect(velha!.escolhas.fotos.map((f) => f.momentoMa)).toEqual([10, 20]);
     expect(velha!.momento).toBe(20);
+  });
+});
+
+describe('save da versão 6, feito pelo programa da parte 7', () => {
+  it('abre igual, sem satélites nem anéis, e com o mesmo céu', async () => {
+    const { readFileSync } = await import('node:fs');
+    const pasta = new URL('../armazenamento/exemplos/', import.meta.url);
+    const esperado = JSON.parse(readFileSync(new URL('versao6.esperado.json', pasta), 'utf8')) as Sistema;
+    const aberto = deArquivo(readFileSync(new URL('versao6.galaxia', pasta)));
+    expect(aberto.save.galaxia).toMatchObject({ tipo: 'irregular', metais: -0.4, corDoDisco: '#336699' });
+    const c = new Conversor(aberto.save), s = c.deSave(aberto.save.sistemas[0]!.id)!;
+    expect(s).toMatchObject({ nome: esperado.nome, lugar: esperado.lugar, estrela: esperado.estrela, momento: 30 });
+    const antes = esperado.planetas;
+    const planetas = s.planetas.map((p) => c.abrir(p, aberto.blocos)!);
+    expect(planetas.map((p) => p.escolhas.nome)).toEqual(antes.map((p) => p.nome));
+    for (const [i, p] of planetas.entries()) {
+      expect(p.escolhas).toMatchObject({ corpo: antes[i]!.corpo, corpoCriado: antes[i]!.corpoCriado, centro: null, aneis: null });
+      expect(calcularMundo(p.escolhas.corpo, s.estrela, calcularEstrela(s.estrela))).toEqual(calcularMundo(antes[i]!.corpo, esperado.estrela, calcularEstrela(esperado.estrela)));
+    }
+    const [velho] = planetas;
+    expect(Array.from(velho!.escolhas.placas!)).toEqual(Array.from({ length: 96 }, (_, i) => i % 4));
+    expect(velho!.escolhas.fotos.map((f) => f.momentoMa)).toEqual([15, 30]);
+    expect(velho!.momento).toBe(30);
   });
 });

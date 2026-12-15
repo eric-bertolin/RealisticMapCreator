@@ -1,16 +1,39 @@
 /** O que a massa, a idade e os metais dizem de uma estrela. Fórmulas e fontes em `constantes.ts`. */
-import { ESTRELA as E, ZONA } from './constantes';
+import { ESTRELA as E, RESTO, ZONA } from './constantes';
 import { degrau, limitar, mistura } from './esfera';
+import type { Orbita } from './orbitas';
+
+/** Uma estrela comum ou o que sobra dela. */
+export type TipoDeEstrela = 'estrela' | 'anaBranca' | 'neutrons' | 'buracoNegro';
+
+/** Outra estrela do sistema. A segunda gira em volta da primeira, e a terceira, em volta do par. Idade e metais são os da primeira. */
+export interface Companheira extends Orbita {
+  readonly tipo: TipoDeEstrela;
+  readonly massa: number;
+  /** Em UA. */
+  readonly distancia: number;
+  readonly excentricidade: number;
+}
 
 /** Escolhas do usuário. */
 export interface Estrela {
-  /** Em massas do Sol. */
+  /** Em massas do Sol. No resto de uma estrela, a massa dele. */
   readonly massa: number;
-  /** Em bilhões de anos. */
+  /** Em bilhões de anos. É a do sistema: as estrelas nascem juntas. */
   readonly idade: number;
   /** Quantidade de elementos pesados, em potências de 10: 0 é igual ao Sol, −1 é um décimo. */
   readonly metais: number;
+  /** Sem tipo, é uma estrela comum. */
+  readonly tipo?: TipoDeEstrela;
+  readonly companheiras?: readonly Companheira[];
 }
+
+export const tipoDaEstrelaDe = (e: Pick<Estrela, 'tipo'>): TipoDeEstrela => e.tipo ?? 'estrela';
+/** Cada estrela do sistema sozinha, a primeira antes. */
+export const estrelasDe = (e: Estrela): Estrela[] => [
+  e.tipo || e.companheiras ? { massa: e.massa, idade: e.idade, metais: e.metais, ...(e.tipo && { tipo: e.tipo }) } : e,
+  ...(e.companheiras ?? []).map((c) => ({ massa: c.massa, idade: e.idade, metais: e.metais, tipo: c.tipo })),
+];
 
 export const SOL: Estrela = { massa: 1, idade: E.idadeDoSol, metais: 0 };
 
@@ -29,6 +52,12 @@ export interface DadosDaEstrela {
   erupcoes: Erupcoes;
   /** Zona habitável para um planeta com a massa da Terra, em UA. A otimista fica por fora. */
   zona: { otimistaInterna: number; interna: number; externa: number; otimistaExterna: number };
+  tipo: TipoDeEstrela;
+  /** Em raios do Sol: abaixo disso, o que passa se perde. É o raio, ou a última órbita estável de um buraco negro. */
+  borda: number;
+  /** Numa anã branca, a massa da estrela que a formou e há quanto tempo ela esfria, em bilhões de anos. */
+  origem?: number;
+  resfriamento?: number;
 }
 
 /** log L, sem os pequenos degraus que as retas publicadas têm entre uma faixa e outra. */
@@ -63,7 +92,9 @@ export function vidaDaEstrela(massa: number): number {
 /** Maior idade que o controle permite. */
 export const idadeMaxima = (massa: number): number => Math.min(E.idadeDoUniverso, vidaDaEstrela(massa));
 
-export function calcularEstrela({ massa, idade }: Estrela): DadosDaEstrela {
+export function calcularEstrela(estrela: Estrela): DadosDaEstrela {
+  const { massa, idade } = estrela, tipo = tipoDaEstrelaDe(estrela);
+  if (tipo !== 'estrela') return calcularResto(massa, idade, tipo);
   const meia = naMeiaIdade(massa), vida = vidaDaEstrela(massa);
   const momento = limitar(idade / vida, 0, 1) / (E.idadeDoSol / E.vidaDoSol);
   const clareou = 1 / (1 + E.clareia * (1 - momento));
@@ -71,13 +102,58 @@ export function calcularEstrela({ massa, idade }: Estrela): DadosDaEstrela {
   const temperatura = meia.temperatura * (E.temperaturaDoSol / acerto.temperatura) * clareou ** ((1 - 2 * E.raioComBrilho) / 4);
   const fase = faseAtiva(massa);
   const raiosX = E.raiosXNoInicio * Math.max(1, idade / fase) ** -E.quedaDosRaiosX;
-  const em = (c: Coeficientes) => distanciaDaLuz(luminosidade, limiteDeLuz(c, temperatura));
-  return {
+  const saida: DadosDaEstrela = {
     luminosidade, temperatura, vida, raiosX,
     raio: Math.sqrt(luminosidade) / (temperatura / E.temperaturaDoSol) ** 2,
     erupcoes: raiosX > E.erupcoesFortes ? 'fortes' : raiosX > E.erupcoesMedias ? 'medias' : 'fracas',
-    zona: { otimistaInterna: em(ZONA.venus), interna: em(ZONA.estufa), externa: em(ZONA.maxima), otimistaExterna: em(ZONA.marte) },
+    zona: zonaDe(luminosidade, temperatura), tipo, borda: 0,
   };
+  saida.borda = saida.raio;
+  return saida;
+}
+
+function zonaDe(luminosidade: number, temperatura: number): DadosDaEstrela['zona'] {
+  const em = (c: Coeficientes) => distanciaDaLuz(luminosidade, limiteDeLuz(c, temperatura));
+  return { otimistaInterna: em(ZONA.venus), interna: em(ZONA.estufa), externa: em(ZONA.maxima), otimistaExterna: em(ZONA.marte) };
+}
+
+/** Massa da anã branca que uma estrela deixa. */
+export function massaDaAnaBranca(origem: number): number {
+  const faixa = RESTO.anaBranca.find(([ate]) => origem <= ate) ?? RESTO.anaBranca.at(-1)!;
+  return faixa[1] * origem + faixa[2];
+}
+/** A estrela que deixou uma anã branca, dentro da faixa medida. */
+export function origemDaAnaBranca(massa: number): number {
+  let de: number = RESTO.origemMinima;
+  for (const [ate, a, b] of RESTO.anaBranca) {
+    if (massa <= a * ate + b) return limitar((massa - b) / a, de, ate);
+    de = ate;
+  }
+  return RESTO.anaBranca.at(-1)![0];
+}
+/** Em raios do Sol. Perto do limite de Chandrasekhar, a fórmula vai a zero: fica um mínimo. */
+export function raioDaAnaBranca(massa: number): number {
+  const x = Math.min(massa / RESTO.chandrasekhar, 0.999);
+  return RESTO.raioDaAnaBranca * Math.sqrt(x ** (-2 / 3) - x ** (2 / 3));
+}
+const S = RESTO.siriusB;
+/** Constante da lei de Mestel, em bilhões de anos, tirada de Sirius B. */
+const MESTEL = S.resfriamento / (S.massa ** (5 / 7) * (S.raio ** 2 * (S.temperatura / E.temperaturaDoSol) ** 4) ** (-5 / 7));
+/** Brilho de uma anã branca que esfria há `tempo` bilhões de anos. */
+export const brilhoDaAnaBranca = (massa: number, tempo: number): number =>
+  ((MESTEL * massa ** (5 / 7)) / Math.max(tempo, RESTO.resfriamentoMinimo)) ** (7 / 5);
+
+function calcularResto(massa: number, idade: number, tipo: Exclude<TipoDeEstrela, 'estrela'>): DadosDaEstrela {
+  const base = { vida: Infinity, raiosX: 0, erupcoes: 'fracas' as const, tipo };
+  if (tipo === 'anaBranca') {
+    const origem = origemDaAnaBranca(massa), resfriamento = Math.max(RESTO.resfriamentoMinimo, idade - vidaDaEstrela(origem));
+    const luminosidade = brilhoDaAnaBranca(massa, resfriamento), raio = raioDaAnaBranca(massa);
+    const temperatura = E.temperaturaDoSol * (luminosidade / raio ** 2) ** 0.25;
+    return { ...base, luminosidade, raio, temperatura, borda: raio, origem, resfriamento, zona: zonaDe(luminosidade, temperatura) };
+  }
+  // Sem luz que aqueça um planeta: a estrela de nêutrons brilha em raios X, e o buraco negro sozinho não brilha.
+  const raio = tipo === 'neutrons' ? RESTO.neutrons.raio : RESTO.raioPorMassa * massa;
+  return { ...base, luminosidade: 0, raio, temperatura: 0, borda: tipo === 'neutrons' ? raio : RESTO.ultimaOrbita * raio, zona: zonaDe(0, 0) };
 }
 
 /** Por quanto tempo a estrela emite o máximo de raios X, em bilhões de anos. */
@@ -101,13 +177,23 @@ export function limiteDeLuz([s, a, b, c, d]: Coeficientes, temperatura: number):
 /** Em UA. */
 export const distanciaDaLuz = (luminosidade: number, luz: number): number => Math.sqrt(luminosidade / luz);
 
-export type MotivoDaEstrela = 'massaBaixa' | 'massaAlta' | 'jovem' | 'fimDaVida' | 'vidaCurta' | 'erupcoes' | 'faceTravada' | 'metais';
+export type MotivoDaEstrela =
+  | 'massaBaixa' | 'massaAlta' | 'jovem' | 'fimDaVida' | 'vidaCurta' | 'erupcoes' | 'faceTravada' | 'metais' | 'anaBranca' | 'semLuz';
 /** `impede`: a estrela não permite planetas earthlike. Os outros motivos são só avisos. */
 export interface ParecerDaEstrela { permite: boolean; motivos: { motivo: MotivoDaEstrela; impede: boolean }[] }
 
+/** Só a estrela, sem as companheiras: veja `avaliarEstrelas`. */
 export function avaliarEstrela(e: Estrela, d = calcularEstrela(e)): ParecerDaEstrela {
   const motivos: ParecerDaEstrela['motivos'] = [];
   const se = (condicao: boolean, motivo: MotivoDaEstrela, impede = false) => { if (condicao) motivos.push({ motivo, impede }); };
+  // Planetas earthlike em volta de uma anã branca: só muito perto, enquanto ela esfria (Agol, 2011).
+  if (d.tipo === 'anaBranca') {
+    se(true, 'anaBranca');
+    se(true, 'faceTravada');
+    se(e.metais < E.metalParaRochosos, 'metais');
+    return { permite: true, motivos };
+  }
+  if (d.tipo !== 'estrela') return { permite: false, motivos: [{ motivo: 'semLuz', impede: true }] };
   se(e.massa < E.earthlikeMinima, 'massaBaixa', true);
   se(e.massa > E.earthlikeMaxima, 'massaAlta', true);
   se(e.idade >= d.vida * 0.999, 'fimDaVida', true);
@@ -119,28 +205,72 @@ export function avaliarEstrela(e: Estrela, d = calcularEstrela(e)): ParecerDaEst
   return { permite: !motivos.some((m) => m.impede), motivos };
 }
 
-/** Limites dos controles. Com `earthlike`, só o que permite planetas com água líquida e vida. */
-export function limitesDaEstrela(massa: number, earthlike: boolean) {
-  const vida = vidaDaEstrela(massa);
+/** O sistema permite earthlike se alguma estrela permitir. */
+export function avaliarEstrelas(e: Estrela): ParecerDaEstrela & { cada: ParecerDaEstrela[] } {
+  const cada = estrelasDe(e).map((q) => avaliarEstrela(q));
+  return { ...cada[0]!, permite: cada.some((p) => p.permite), cada };
+}
+
+/** Maior massa de estrela comum que ainda vive na idade dada. */
+export function massaQueVive(idade: number): number {
+  if (vidaDaEstrela(E.massaMaxima) >= idade) return E.massaMaxima;
+  let a = Math.log(E.massaMinima), b = Math.log(E.massaMaxima);
+  for (let i = 0; i < 50; i++) { const m = (a + b) / 2; if (vidaDaEstrela(Math.exp(m)) >= idade) a = m; else b = m; }
+  return Math.exp(a);
+}
+
+type Faixa = readonly [number, number];
+const UNIVERSO = [RESTO.idadeMinima, E.idadeDoUniverso] as const;
+
+/** Faixa de massa de cada tipo. Numa anã branca, a estrela que a formou já precisa ter morrido na idade dada. */
+export function massasDoTipo(tipo: TipoDeEstrela, idade: number, earthlike = false): Faixa {
+  if (tipo === 'neutrons') return [RESTO.neutrons.minima, RESTO.neutrons.maxima];
+  if (tipo === 'buracoNegro') return [RESTO.buracoMinimo, RESTO.buracoMaximo];
+  if (tipo === 'anaBranca') {
+    const maior = RESTO.anaBranca.at(-1)![0], origem = Math.max(RESTO.origemMinima, Math.min(maior, massaQueVive(idade - RESTO.resfriamentoMinimo)));
+    return [massaDaAnaBranca(origem), massaDaAnaBranca(maior)];
+  }
+  return earthlike ? [E.earthlikeMinima, E.earthlikeMaxima] : [E.massaMinima, Math.min(E.massaMaxima, Math.max(E.massaMinima, massaQueVive(idade)))];
+}
+
+/**
+ * Limites dos controles da primeira estrela. Com `earthlike`, só o que permite planetas com água líquida e vida.
+ * Uma estrela comum limita a idade pela vida dela; as companheiras se ajustam à idade escolhida.
+ */
+export function limitesDaEstrela(e: Pick<Estrela, 'massa' | 'tipo' | 'idade'>, earthlike: boolean): { massa: Faixa; idade: Faixa; metais: Faixa } {
+  const tipo = tipoDaEstrelaDe(e), metais = earthlike ? [E.metalParaRochosos, E.metalMaximo] as const : [E.metalMinimo, E.metalMaximo] as const;
+  if (tipo !== 'estrela') return { massa: massasDoTipo(tipo, e.idade), idade: UNIVERSO, metais };
+  const vida = vidaDaEstrela(e.massa);
   return {
     massa: earthlike ? [E.earthlikeMinima, E.earthlikeMaxima] as const : [E.massaMinima, E.massaMaxima] as const,
     idade: earthlike
       ? [E.idadeMinimaParaVida, Math.min(E.idadeDoUniverso, vida * E.parteDaVida)] as const
-      : [Math.min(E.idadeMinima, vida / 10), idadeMaxima(massa)] as const,
-    metais: earthlike ? [E.metalParaRochosos, E.metalMaximo] as const : [E.metalMinimo, E.metalMaximo] as const,
+      : [Math.min(E.idadeMinima, vida / 10), idadeMaxima(e.massa)] as const,
+    metais,
   };
 }
 
-/** Traz a estrela para dentro dos limites. A vida depende da massa, então a idade pode mudar junto. */
+/** Traz a estrela para dentro dos limites. A vida depende da massa, então a idade pode mudar junto, e as companheiras depois dela. */
 export function ajustarEstrela(e: Estrela, earthlike: boolean): Estrela {
-  const [menor, maior] = limitesDaEstrela(1, earthlike).massa, massa = limitar(e.massa, menor, maior), l = limitesDaEstrela(massa, earthlike);
-  return { massa, idade: limitar(e.idade, l.idade[0], l.idade[1]), metais: limitar(e.metais, l.metais[0], l.metais[1]) };
+  const tipo = tipoDaEstrelaDe(e), dele = (massa: number) => limitesDaEstrela({ massa, tipo, idade: e.idade }, earthlike);
+  let massa = e.massa, l = dele(massa);
+  if (tipo === 'estrela') { massa = limitar(e.massa, l.massa[0], l.massa[1]); l = dele(massa); }
+  const idade = limitar(e.idade, l.idade[0], l.idade[1]);
+  if (tipo !== 'estrela') { l = limitesDaEstrela({ massa, tipo, idade }, earthlike); massa = limitar(massa, l.massa[0], l.massa[1]); }
+  const saida: Estrela = { massa, idade, metais: limitar(e.metais, l.metais[0], l.metais[1]), ...(e.tipo && e.tipo !== 'estrela' && { tipo: e.tipo }) };
+  return e.companheiras?.length ? { ...saida, companheiras: e.companheiras.map((c) => ajustarCompanheira(c, idade)) } : saida;
+}
+
+/** A massa da companheira cabe no tipo dela e na idade do sistema. */
+export function ajustarCompanheira(c: Companheira, idade: number): Companheira {
+  const [menor, maior] = massasDoTipo(c.tipo, idade);
+  return { ...c, massa: limitar(c.massa, menor, maior) };
 }
 
 export function sortearEstrela(s: { entre(a: number, b: number): number }, earthlike: boolean): Estrela {
-  const [menor, maior] = limitesDaEstrela(1, earthlike).massa;
+  const [menor, maior] = limitesDaEstrela(SOL, earthlike).massa;
   // No logaritmo, para as pequenas, que são a maioria, também saírem bastante.
-  const massa = 10 ** s.entre(Math.log10(menor), Math.log10(maior)), l = limitesDaEstrela(massa, earthlike);
+  const massa = 10 ** s.entre(Math.log10(menor), Math.log10(maior)), l = limitesDaEstrela({ massa, idade: 0 }, earthlike);
   return { massa, idade: s.entre(l.idade[0], l.idade[1]), metais: s.entre(Math.max(-0.5, l.metais[0]), 0.35) };
 }
 
@@ -148,8 +278,17 @@ export function sortearEstrela(s: { entre(a: number, b: number): number }, earth
 export const tipoDaEstrela = (temperatura: number) =>
   ([[3700, 'M'], [5200, 'K'], [6000, 'G'], [7500, 'F'], [10_000, 'A'], [30_000, 'B']] as const).find(([ate]) => temperatura < ate)?.[1] ?? 'O';
 
+/** Vida da estrela que acaba primeiro, em bilhões de anos. Restos não acabam. */
+export const vidaMaisCurta = (e: Estrela): number => Math.min(...estrelasDe(e).map((q) => calcularEstrela({ ...q, idade: 0 }).vida));
+
+/** Classe para mostrar: a letra pela temperatura, ou a marca do resto. */
+export const classeDaEstrela = (d: Pick<DadosDaEstrela, 'tipo' | 'temperatura'>) =>
+  d.tipo === 'anaBranca' ? 'D' as const : d.tipo === 'neutrons' ? 'N' as const : d.tipo === 'buracoNegro' ? 'BN' as const : tipoDaEstrela(d.temperatura);
+
 /** Cor aparente, em luz linear de 0 a 1: luz de um corpo quente vista pelas três cores da tela. */
 export function corDaEstrela(kelvin: number): [number, number, number] {
+  // Restos sem luz própria: um branco azulado, só para aparecerem.
+  if (!(kelvin > 0)) return [0.75, 0.85, 1];
   // Planck em 610, 550 e 465 nm, dividido pelo branco de 6500 K.
   const planck = (nm: number, t: number) => 1 / (Math.exp(1.4388e7 / (nm * t)) - 1);
   const c = [610, 550, 465].map((nm) => planck(nm, kelvin) / planck(nm, 6500)), maior = Math.max(...c);

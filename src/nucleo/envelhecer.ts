@@ -6,7 +6,7 @@ import { estimarClima } from './clima';
 import { IDADE as I, PLANETA } from './constantes';
 import { limitar, mistura } from './esfera';
 import { calcularEstrela, type Estrela } from './estrela';
-import { calcularMundo, condicoesDe, mudarGas, type Corpo } from './mundo';
+import { calcularMundo, condicoesDe, mudarGas, type Centro, type Corpo } from './mundo';
 import type { TabelasDeRadiacao } from './radiacao';
 import type { Tarefa } from './tarefa';
 
@@ -31,13 +31,13 @@ export const estrelaEm = (e: Estrela, momentoMa: number): Estrela =>
 export const vulcanismoEm = (massa: number, crostaUnica: boolean, momentoMa: number): number =>
   Math.exp(-momentoMa / 1000 / ((crostaUnica ? I.vulcanismoCrostaUnica : I.vulcanismo) * massa ** I.expoenteDaMassa));
 
-interface Pedido { corpo: Corpo; estrela: Estrela; crostaUnica: boolean; terra: number; ate: number; tabelas: TabelasDeRadiacao }
+interface Pedido { corpo: Corpo; estrela: Estrela; crostaUnica: boolean; terra: number; ate: number; tabelas: TabelasDeRadiacao; centro?: Centro | null }
 
 /** Contas de 50 em 50 Ma, sempre a partir do começo: o resultado não depende de quantas vezes o usuário avançou. */
-export function* envelhecer({ corpo, estrela, crostaUnica, terra, ate, tabelas }: Pedido): Tarefa<Envelhecido[]> {
+export function* envelhecer({ corpo, estrela, crostaUnica, terra, ate, tabelas, centro = null }: Pedido): Tarefa<Envelhecido[]> {
   const medir = (co2: number, momentoMa: number) => {
     const e = estrelaEm(estrela, momentoMa), dados = calcularEstrela(e), c = co2 === corpo.co2 ? corpo : mudarGas(corpo, 'co2', co2);
-    return estimarClima({ condicoes: condicoesDe(c, dados, calcularMundo(c, e, dados)), terra, tabelas });
+    return estimarClima({ condicoes: condicoesDe(c, calcularMundo(c, e, dados, centro)), terra, tabelas });
   };
   const inicio = yield* medir(corpo.co2, 0), contas = Math.ceil(ate / ENTRE_CONTAS);
   const saida: Envelhecido[] = [{ momentoMa: 0, co2: corpo.co2, temperatura: inicio.media, perdida: 0 }];

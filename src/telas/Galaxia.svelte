@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import type { Biblioteca } from '../estado/biblioteca.svelte';
   import type { Sessao } from '../estado/sessao.svelte';
-  import { calcularEstrela, tipoDaEstrela } from '../nucleo/estrela';
+  import { calcularEstrela, classeDaEstrela, estrelasDe } from '../nucleo/estrela';
   import { avaliarLugar, longeDoCentro, type Lugar } from '../nucleo/galaxia';
   import { textos } from '../textos';
   import { VistaDaGalaxia, type Apontado } from '../visual/galaxia';
@@ -117,7 +117,7 @@
             onchange={(ev) => { const novo = ev.currentTarget.value.trim(); if (novo) sessao.renomearSistema(escolhido.id, novo); else ev.currentTarget.value = escolhido.nome; }} />
         </div>
         <dl>
-          <dt>{t.estrelas}</dt><dd>{textos.estrela.tipos[tipoDaEstrela(sessao.dadosDaEstrela.temperatura)]}</dd>
+          <dt>{t.estrelas}</dt><dd>{estrelasDe(sessao.sistema.estrela).map((e) => textos.estrela.tipos[classeDaEstrela(calcularEstrela(e))]).join(' + ')}</dd>
           <dt>{textos.estrela.massa}</dt><dd>{textos.estrela.massas(sessao.sistema.estrela.massa)}</dd>
           <dt>{t.planetas}</dt><dd data-planetas-do-sistema={sessao.criados.length}>{sessao.criados.length}</dd>
           <dt>{t.distancia}</dt><dd>{t.anosLuz(lugar.distancia)}</dd>
@@ -137,7 +137,7 @@
           <button type="button" class="item" class:escolhido={s.id === escolhido?.id} aria-pressed={s.id === escolhido?.id}
             onclick={() => sessao.abrirSistema(s.id)} ondblclick={() => abrirEste(s.id)}>
             <span class="nome">{s.nome}</span>
-            <span class="quantos">{tipoDaEstrela(calcularEstrela(s.estrela).temperatura)}, {t.quantosPlanetas(s.planetas.filter((p) => p.corpo.criado).length).toLowerCase()}</span>
+            <span class="quantos">{estrelasDe(s.estrela).map((e) => classeDaEstrela(calcularEstrela(e))).join(' + ')}, {t.quantosPlanetas(s.planetas.filter((p) => p.corpo.criado).length).toLowerCase()}</span>
           </button>
         </li>
       {/each}
