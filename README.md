@@ -73,4 +73,5 @@ The program saves automatically in the browser, one galaxy per save. "Baixar gal
 
 - Code under the [MIT license](LICENSE).
 - The radiation tables in `src/dados` were converted from [HEXTOR](https://github.com/BlueMarbleSpace/hextor), by Haqq-Misra and Hayworth, under the MIT license. The notice is in `src/dados/LICENSE-HEXTOR.txt`.
-- The source of `testes/dados/terra.bin` is described in `testes/dados/LEIAME.md`.
+- The libraries and data included in the built program (Three.js, fflate, idb and the HEXTOR tables) keep their own licenses, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). `npm run build` copies this file and `LICENSE` into `dist/`.
+- The test file `testes/dados/terra.bin` (not used by the program) was reduced from ETOPO5 (NOAA/NGDC, public domain) and from the University of Delaware air temperature and precipitation climatologies by C. J. Willmott and K. Matsuura: data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov. Details in `testes/dados/LEIAME.md`.

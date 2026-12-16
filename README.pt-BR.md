@@ -71,4 +71,5 @@ O programa salva sozinho no navegador, uma galáxia por save. O botão "Baixar g
 
 - Código sob a [licença MIT](LICENSE).
 - As tabelas de radiação em `src/dados` foram convertidas do [HEXTOR](https://github.com/BlueMarbleSpace/hextor), de Haqq-Misra e Hayworth, com licença MIT. O aviso está em `src/dados/LICENSE-HEXTOR.txt`.
-- A origem de `testes/dados/terra.bin` está em `testes/dados/LEIAME.md`.
+- As bibliotecas e os dados que vão no programa montado (Three.js, fflate, idb e as tabelas do HEXTOR) mantêm as próprias licenças, listadas em [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). O `npm run build` copia esse arquivo e o `LICENSE` para `dist/`.
+- O arquivo de teste `testes/dados/terra.bin` (o programa não o usa) foi reduzido do ETOPO5 (NOAA/NGDC, domínio público) e das médias mensais de temperatura e chuva da Universidade de Delaware, de C. J. Willmott e K. Matsuura: "data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov". Detalhes em `testes/dados/LEIAME.md`.
