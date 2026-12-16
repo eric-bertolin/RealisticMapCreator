@@ -4,3 +4,8 @@ test-results/
 playwright-report/
 *.local
 .claude/settings.local.json
+
+# Notas de trabalho locais, fora do repositório
+CLAUDE.md
+.claude/
+.copia-de-seguranca/

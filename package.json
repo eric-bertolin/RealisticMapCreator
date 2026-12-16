@@ -2,6 +2,8 @@
   "name": "realistic-map-creator",
   "private": true,
   "version": "0.1.0",
+  "description": "Create a galaxy, a planetary system and a planet with relief, rivers, climate, biomes and resources, computed from physical data.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

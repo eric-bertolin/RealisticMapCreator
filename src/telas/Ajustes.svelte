@@ -76,6 +76,9 @@
       </select>
     </label>
     <p class="ajuda">{t.unidadesAjuda}</p>
+    <label class="marca"><input type="checkbox" checked={preferencias.zonaHabitavel}
+      onchange={(ev) => mudarPreferencia('zonaHabitavel', ev.currentTarget.checked)} />{t.zonaHabitavel}</label>
+    <p class="ajuda">{t.zonaHabitavelAjuda}</p>
     <label>{t.idioma}
       <select value={preferencias.idioma} onchange={(ev) => mudarPreferencia('idioma', ev.currentTarget.value as typeof preferencias.idioma)}>
         {#each IDIOMAS as i (i)}<option value={i}>{t.idiomas[i]}</option>{/each}

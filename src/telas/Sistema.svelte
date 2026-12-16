@@ -1,11 +1,11 @@
 <script module lang="ts">
   /** Como a tela estava na última visita. Não é salvo. */
-  interface Visita { anos: number; pedida: number | null; parado: boolean | null; real: boolean; zona: boolean }
+  interface Visita { anos: number; pedida: number | null; parado: boolean | null; real: boolean }
   const visitas = new Map<string, Visita>();
 </script>
 
 <script lang="ts">
-  import { preferencias, VEZES_DA_VELOCIDADE } from '../estado/preferencias.svelte';
+  import { mudarPreferencia, preferencias, VEZES_DA_VELOCIDADE } from '../estado/preferencias.svelte';
   import { calcularEstrela, classeDaEstrela, estrelasDe, vidaMaisCurta } from '../nucleo/estrela';
   import { onMount, untrack } from 'svelte';
   import type { Sessao } from '../estado/sessao.svelte';
@@ -20,6 +20,8 @@
   import { CINTURAO, COMETA } from '../nucleo/constantes';
   import { anoDe } from '../nucleo/orbitas';
   import { inicioDaCauda, trajetoDoCometa, type AvisoDePequeno } from '../nucleo/pequenos';
+  import { dadosDoHospedeiro, hospedeiros, hospedeiroValido, medidasDoHospedeiro, type Hospedeiro } from '../nucleo/estrelas';
+  import { estrelaDoMomento } from '../estado/sistema';
 
   interface Props {
     sessao: Sessao; margem: number;
@@ -33,14 +35,13 @@
   const VELOCIDADES = [0.01, 365.25e6] as const, VOLTA_INICIAL_S = 14, SALTOS = [10, 50, 100, 500, 1000];
 
   /** Cada sistema tem a sua. Esta tela é refeita ao trocar de sistema. */
-  const id = untrack(() => sessao.sistema.id), ultima: Visita = visitas.get(id) ?? { anos: 0, pedida: null, parado: null, real: false, zona: true };
+  const id = untrack(() => sessao.sistema.id), ultima: Visita = visitas.get(id) ?? { anos: 0, pedida: null, parado: null, real: false };
 
   let tela: HTMLCanvasElement;
   let exclusao: HTMLDialogElement;
   let vista = $state.raw<VistaDoSistema>();
   let escolhido = $state<string | null>(null);
   let real = $state(ultima.real);
-  let zona = $state(ultima.zona);
   let parado = $state(ultima.parado ?? (preferencias.velocidade === 'parada' || matchMedia('(prefers-reduced-motion: reduce)').matches));
   let pedida = $state<number | null>(ultima.pedida);
   let passou = $state(ultima.anos);
@@ -98,7 +99,7 @@
     if (simularJa) void acontecer();
     return () => {
       clearInterval(relogio);
-      visitas.set(id, { anos: nova.anos, pedida, parado, real, zona });
+      visitas.set(id, { anos: nova.anos, pedida, parado, real });
       sessao.pararDeSimular(); vista = undefined; nova.destruir();
     };
   });
@@ -114,7 +115,7 @@
   });
   $effect(() => { if (vista) vista.escolhido = escolhido; });
   $effect(() => { if (vista) vista.real = real; });
-  $effect(() => { if (vista) vista.comZona = zona; });
+  $effect(() => { if (vista) vista.comZona = preferencias.zonaHabitavel; });
   $effect(() => { if (vista) vista.margemDireita = margem; });
   $effect(() => { if (vista) vista.velocidade = velocidade; });
   $effect(() => { if (vista) vista.andando = !parado && !calculando && sessao.simulacao === null; });
@@ -240,8 +241,8 @@
           <dt>{textos.mundo.humanos}</dt><dd>{textos.mundo.niveisHumanos[ficha.humanos]}</dd>
         {/if}
       </dl>
-      <div class="linha">
-        <button type="button" class="principal" onclick={() => abrir(atual.id)}>{t.abrir}</button>
+      <button type="button" class="principal larga" onclick={() => abrir(atual.id)}>{t.abrir}</button>
+      <div class="dupla">
         {#if atual.corpoCriado}<button type="button" onclick={() => { copiando = { id: atual.id, nome: atual.nome, satelites: luasDoAtual }; copia.showModal(); }}>{t.duplicar}</button>{/if}
         <button type="button" onclick={() => perguntar(atual.nome, () => void sessao.excluirPlaneta(atual.id), luasDoAtual)}>{t.excluir}</button>
       </div>
@@ -262,7 +263,7 @@
       </li>
     {/each}
   </ul>
-  <div class="linha">
+  <div class="dupla">
     <button type="button" disabled={ocupado} onclick={() => (escolhido = sessao.adicionarCinturao())}>{t.adicionarCinturao}</button>
     <button type="button" disabled={ocupado} onclick={() => (escolhido = sessao.adicionarCometa())}>{t.adicionarCometa}</button>
   </div>
@@ -276,6 +277,10 @@
       <label for="nome-pequeno">{t.nomeDoPlaneta}</label>
       <input id="nome-pequeno" type="text" maxlength="30" autocomplete="off" spellcheck="false" value={c.nome}
         onchange={(ev) => { const novo = ev.currentTarget.value.trim(); if (novo) sessao.mudarCinturao(c.id, { nome: novo }, textos.acoes.renomear); else ev.currentTarget.value = c.nome; }} />
+      {#if hospedeiros(s.estrela).length > 1}
+        <Opcoes nome={textos.mundo.emVolta} opcoes={hospedeiros(s.estrela).map((h) => [h, textos.mundo.hospedeiros[h]] as const)}
+          valor={hospedeiroValido(s.estrela, c.em)} aoMudar={(v: Hospedeiro) => sessao.mudarCinturao(c.id, { em: v === 'A' ? undefined : v }, textos.acoes.hospedeiro)} />
+      {/if}
       <Deslizador id="cinturao-interno" nome={tc.interno} texto={textos.mundo.ua(c.interno)} valor={c.interno} {faixa} log aoMover={() => {}}
         aoSoltar={(v) => sessao.mudarCinturao(c.id, { interno: t1(Math.min(v, c.externo / 1.02)) })} />
       <Deslizador id="cinturao-externo" nome={tc.externo} texto={textos.mundo.ua(c.externo)} valor={c.externo} {faixa} log aoMover={() => {}}
@@ -301,11 +306,15 @@
     {@const c = cometa}
     {@const tc = t.cometa}
     {@const trajeto = trajetoDoCometa(cometa)}
-    {@const cauda = inicioDaCauda(sessao.dadosDaEstrela.luminosidade)}
+    {@const cauda = inicioDaCauda(dadosDoHospedeiro(estrelaDoMomento(s), hospedeiroValido(s.estrela, c.em)).luminosidade)}
     <section data-escolhido={c.nome}>
       <label for="nome-pequeno">{t.nomeDoPlaneta}</label>
       <input id="nome-pequeno" type="text" maxlength="30" autocomplete="off" spellcheck="false" value={c.nome}
         onchange={(ev) => { const novo = ev.currentTarget.value.trim(); if (novo) sessao.mudarCometa(c.id, { nome: novo }, textos.acoes.renomear); else ev.currentTarget.value = c.nome; }} />
+      {#if hospedeiros(s.estrela).length > 1}
+        <Opcoes nome={textos.mundo.emVolta} opcoes={hospedeiros(s.estrela).map((h) => [h, textos.mundo.hospedeiros[h]] as const)}
+          valor={hospedeiroValido(s.estrela, c.em)} aoMudar={(v: Hospedeiro) => sessao.mudarCometa(c.id, { em: v === 'A' ? undefined : v }, textos.acoes.hospedeiro)} />
+      {/if}
       <button type="button" class="larga" onclick={() => sessao.sortearCometa(c.id)}><Dado />{tc.sortear}</button>
       <Deslizador id="cometa-periastro" nome={tc.periastro} texto={textos.mundo.ua(c.periastro)} valor={c.periastro} faixa={[0.005, 100]} log aoMover={() => {}}
         aoSoltar={(v) => sessao.mudarCometa(c.id, { periastro: t1(v), afastamento: Math.max(c.afastamento, t1(v)) })} />
@@ -317,7 +326,7 @@
         aoSoltar={(v) => sessao.mudarCometa(c.id, { orbita: { ...c.orbita, plano: Math.round(v) } })} />
       <p class="ajuda">{tc.planoAjuda}</p>
       <dl>
-        <dt>{tc.volta}</dt><dd>{t.periodo(anoDe(trajeto.distancia, s.estrela.massa))}</dd>
+        <dt>{tc.volta}</dt><dd>{t.periodo(anoDe(trajeto.distancia, medidasDoHospedeiro(s.estrela, hospedeiroValido(s.estrela, c.em))[0]))}</dd>
         <dt>{tc.cauda}</dt><dd data-cauda={c.periastro < cauda ? 'sim' : 'nao'}>{c.periastro < cauda ? tc.caudaDesde(cauda) : tc.semCauda}</dd>
       </dl>
       {#each avisosDe(c.id) as a (a.tipo)}
@@ -350,16 +359,18 @@
   <Opcoes nome={t.escala} opcoes={[['ajustada', t.escalas.ajustada], ['real', t.escalas.real]] as const} valor={real ? 'real' : 'ajustada'}
     aoMudar={(v) => { if (!ocupado) real = v === 'real'; }} />
   <p class="ajuda">{real ? t.escalaAjuda.real : t.escalaAjuda.ajustada}</p>
-  <label class="marca"><input type="checkbox" bind:checked={zona} />{t.zona}</label>
+  <label class="marca"><input type="checkbox" checked={preferencias.zonaHabitavel}
+    onchange={(ev) => mudarPreferencia('zonaHabitavel', ev.currentTarget.checked)} />{t.zona}</label>
 
   <h2>{t.tempo}</h2>
   <label for="momento-do-sistema">{textos.tempo.momento} <output data-momento-do-sistema={s.momento}>{textos.tempo.idade(s.momento)}</output></label>
   <input id="momento-do-sistema" type="range" min="0" max={Math.max(10, sessao.alcance)} step="10" value={s.momento} disabled={!sessao.alcance || ocupado || calculando}
     aria-valuetext={textos.tempo.idade(s.momento)} onchange={(ev) => sessao.irNoSistema(ev.currentTarget.valueAsNumber)} />
-  <div class="linha">
-    <select id="salto-do-sistema" aria-label={textos.tempo.salto} bind:value={salto}>{#each SALTOS as v (v)}<option value={v}>{textos.tempo.duracao(v)}</option>{/each}</select>
-    <button type="button" class="avancar" disabled={ocupado || calculando} onclick={() => sessao.irNoSistema(s.momento + salto)}>{textos.tempo.avancar}</button>
-  </div>
+  <!-- A mesma disposição da aba Tempo do planeta. -->
+  <label for="salto-do-sistema" class="salto">{textos.tempo.salto}
+    <select id="salto-do-sistema" bind:value={salto}>{#each SALTOS as v (v)}<option value={v}>{textos.tempo.duracao(v)}</option>{/each}</select>
+  </label>
+  <button type="button" class="larga" disabled={ocupado || calculando} onclick={() => sessao.irNoSistema(s.momento + salto)}>{textos.tempo.avancar}</button>
   <p class="ajuda">{t.tempoAjuda}</p>
   {#if s.estrela.idade + s.momento / 1000 > vidaMaisCurta(s.estrela)}<p class="aviso" data-aviso="estrela">{textos.tempo.estrelaAcabou}</p>{/if}
 
@@ -414,5 +425,5 @@
   .noticia p { margin: 0 0 8px; }
   .noticia button { min-height: 32px; padding: 0 10px; font-size: 13px; }
   progress { width: 100%; height: 6px; margin: 4px 0; accent-color: var(--destaque); }
-  .linha > .avancar { flex: 1; }
+  .salto { align-items: center; }
 </style>

@@ -123,7 +123,7 @@
     <Deslizador id={`distancia-${letra}`} nome={t.distanciaDela(qual)} texto={textos.mundo.ua(c.distancia)} valor={c.distancia}
       faixa={[ESTRELAS.distanciaMinima, ESTRELAS.distanciaMaxima]} log parado={bloqueada}
       aoMover={(distancia) => sessao.mudarCompanheira(qual, { distancia }, true)} aoSoltar={(distancia) => sessao.mudarCompanheira(qual, { distancia })} />
-    <Deslizador id={`alongamento-${letra}`} nome={t.alongamento} texto={c.excentricidade.toFixed(2)} valor={c.excentricidade} faixa={[0, ESTRELAS.excentricidadeMaxima]} parado={bloqueada}
+    <Deslizador id={`alongamento-${letra}`} nome={t.alongamento} texto={textos.mundo.alongada(c.excentricidade)} valor={c.excentricidade} faixa={[0, ESTRELAS.excentricidadeMaxima]} parado={bloqueada}
       aoMover={(excentricidade) => sessao.mudarCompanheira(qual, { excentricidade }, true)} aoSoltar={(excentricidade) => sessao.mudarCompanheira(qual, { excentricidade })} />
     {#each problemasDela(qual) as p (p.tipo)}
       <div class="aviso" data-aviso-estrelas={p.tipo}>

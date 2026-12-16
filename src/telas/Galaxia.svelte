@@ -123,8 +123,8 @@
           <dt>{t.distancia}</dt><dd>{t.anosLuz(lugar.distancia)}</dd>
           <dt>{t.chance}</dt><dd>{t.legenda[lugar.nivel]}</dd>
         </dl>
-        <div class="linha">
-          <button type="button" class="principal" onclick={abrir}>{t.abrir}</button>
+        <button type="button" class="principal larga" onclick={abrir}>{t.abrir}</button>
+        <div class="dupla">
           <button type="button" onclick={() => copia.showModal()}>{t.duplicar}</button>
           <button type="button" onclick={() => exclusao.showModal()}>{t.excluir}</button>
         </div>

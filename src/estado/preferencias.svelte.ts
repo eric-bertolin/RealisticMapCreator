@@ -14,8 +14,8 @@ export const SISTEMAS_DE_UNIDADES: readonly SistemaDeUnidades[] = ['metrico', 'i
 export const IDIOMAS = ['pt'] as const;
 export type Idioma = (typeof IDIOMAS)[number];
 
-interface Guardadas { qualidade: Qualidade; velocidade: VelocidadeInicial; unidades: SistemaDeUnidades; idioma: Idioma }
-const PADRAO: Guardadas = { qualidade: 'alta', velocidade: 'normal', unidades: 'metrico', idioma: 'pt' };
+interface Guardadas { qualidade: Qualidade; velocidade: VelocidadeInicial; unidades: SistemaDeUnidades; idioma: Idioma; zonaHabitavel: boolean }
+const PADRAO: Guardadas = { qualidade: 'alta', velocidade: 'normal', unidades: 'metrico', idioma: 'pt', zonaHabitavel: true };
 
 function lerGodMode(): boolean {
   try { return globalThis.localStorage?.getItem(CHAVE_DO_GOD_MODE) === 'sim'; } catch { return false; }
@@ -28,6 +28,7 @@ function lerGuardadas(): Guardadas {
     return {
       qualidade: de(QUALIDADES, lidas.qualidade, PADRAO.qualidade), velocidade: de(VELOCIDADES_INICIAIS, lidas.velocidade, PADRAO.velocidade),
       unidades: de(SISTEMAS_DE_UNIDADES, lidas.unidades, PADRAO.unidades), idioma: de(IDIOMAS, lidas.idioma, PADRAO.idioma),
+      zonaHabitavel: de([true, false], lidas.zonaHabitavel, PADRAO.zonaHabitavel),
     };
   } catch { return { ...PADRAO }; }
 }
@@ -47,8 +48,8 @@ export function mudarGodMode(sim: boolean): void {
 export function mudarPreferencia<K extends keyof Guardadas>(nome: K, valor: Guardadas[K]): void {
   (preferencias as Guardadas)[nome] = valor;
   if (nome === 'unidades') unidades.sistema = valor as SistemaDeUnidades;
-  const { qualidade, velocidade, unidades: u, idioma } = preferencias;
-  try { globalThis.localStorage?.setItem(CHAVE, JSON.stringify({ qualidade, velocidade, unidades: u, idioma })); } catch { /* vale só nesta página */ }
+  const { qualidade, velocidade, unidades: u, idioma, zonaHabitavel } = preferencias;
+  try { globalThis.localStorage?.setItem(CHAVE, JSON.stringify({ qualidade, velocidade, unidades: u, idioma, zonaHabitavel })); } catch { /* vale só nesta página */ }
 }
 
 /** Quanto a velocidade inicial das órbitas multiplica a normal. Parada começa pausada, na normal. */

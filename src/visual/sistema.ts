@@ -58,6 +58,9 @@ export interface SistemaNaTela {
  * Um hospedeiro na tela: o que gira em volta dele tem a própria escala, como os satélites em volta do planeta. Com uma
  * estrela só, há um quadro, no centro. Com mais, o de cima tem todas as estrelas, e cada par ou estrela é um quadro dentro dele.
  */
+/** Escolha: na escala ajustada, o raio de fora dos anéis vai até esta parte do raio da estrela. */
+const ANEL_NA_TELA = 0.7;
+
 interface Quadro3D {
   em: Hospedeiro; pai: Quadro3D | null;
   /** A distância `r` aparece na tela como `raio · (r / maior)^potencia`. */
@@ -557,6 +560,11 @@ export class VistaDoSistema {
       // Num quadro de dentro, o planeta não pode ficar maior que o espaço dele.
       const q = this.#quadroDe(c);
       if (q.pai && !this.#real && !c.astro.centro) c.bola.scale.setScalar(Math.min(c.bola.scale.x, 0.25 * (PRIMEIRA_ORBITA / RAIO_DA_CENA) * q.raio));
+      // Na escala ajustada, o planeta com anéis encolhe até os anéis ficarem menores que a estrela dele, como na escala real.
+      if (c.astro.aneis && !this.#real && !c.astro.centro) {
+        const estrela = Math.max(...[...q.em].map((letra) => this.#estrelas['ABC'.indexOf(letra)]?.bola.scale.x ?? 0));
+        if (estrela > 0) c.bola.scale.setScalar(Math.min(c.bola.scale.x, (ANEL_NA_TELA * estrela) / c.astro.aneis.externo));
+      }
     }
     for (const c of this.#corpos.values()) {
       const pai = c.astro.centro ? this.#corpos.get(c.astro.centro) : undefined;

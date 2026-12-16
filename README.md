@@ -1,48 +1,76 @@
 # Realistic Map Creator
 
-Simulador para criar planetas com relevo, climas e biomas, dentro de sistemas e galáxias. Em construção.
+**English** · [Português](README.pt-BR.md)
 
-## Como executar
+Create a galaxy, a planetary system and a whole planet, with relief, rivers, climate, biomes and resources computed from physical data. The result can be exported to other projects.
 
-Precisa do [Node.js](https://nodejs.org) 22.12 ou mais novo.
+> The interface is in Portuguese for now. The code is ready for other languages (`src/textos`), and translations are welcome.
+
+![A planet after 500 million years of plate tectonics](docs/imagens/planeta.jpg)
+
+## What it does
+
+- **Galaxies:** spiral, elliptical, lenticular and irregular, showing the regions more and less favorable to life.
+- **Systems:** up to three stars (including white dwarfs, neutron stars and black holes), rocky, gas and dwarf planets, moons, rings, asteroid belts and comets. Orbits follow Kepler's laws, and unstable orbits can end in collisions.
+- **Rocky planets**, built in steps: tectonic plates drawn by hand or generated, continents painted by hand, relief and rivers shaped by the plates, and a seasonal climate (temperature, rain, winds, ocean currents, Köppen-Geiger climates and biomes).
+- **Resources** on the globe: 27 minerals, 15 rock types, 14 gemstones, soil, fertility and productivity, tied to plate history and climate.
+- **Timeline:** billions of years in which plates move the continents and the star ages, with a way back to any computed moment.
+- **God Mode** removes the physical limits and lets you edit mountains, rivers and biomes.
+- **Export** as a zip with maps (on the program's grid and in latitude and longitude), monthly data, history and images.
+
+Numbers and formulas come from papers and datasets; design choices are marked in the code (`src/nucleo/constantes.ts`).
+
+| | |
+|---|---|
+| ![Home screen](docs/imagens/inicio.jpg) | ![Köppen-Geiger climates on the flat map](docs/imagens/climas.jpg) |
+| ![Chance of copper on the globe](docs/imagens/recursos.jpg) | ![A gas giant with rings](docs/imagens/gigante.jpg) |
+
+## How to use
+
+The [user guide](COMO-USAR.md) explains every screen step by step (in Portuguese).
+
+## Running it
+
+You need [Node.js](https://nodejs.org) 22.12 or newer and a browser with WebGL 2 (Chrome or Edge).
 
 ```
 npm install
 npm run dev
 ```
 
-Depois, abra http://localhost:5173 no Chrome ou no Edge.
+Then open http://localhost:5173.
 
-## Comandos
+## Commands
 
-| Comando | O que faz |
+| Command | What it does |
 |---|---|
-| `npm run dev` | Abre o programa para uso e desenvolvimento |
-| `npm test` | Testa os cálculos |
-| `npm run test:tela` | Abre o Chrome, usa o programa e mede o desempenho |
-| `npm run verificar` | Procura erros de tipo no código |
-| `npm run build` | Monta a versão final na pasta `dist` |
+| `npm run dev` | Opens the program for use and development |
+| `npm test` | Tests the computations |
+| `npm run test:tela` | Opens Chrome, uses the program and measures performance |
+| `npm run verificar` | Checks the code for type errors |
+| `npm run build` | Builds the final version into `dist` |
 
-## Organização
+## Layout
 
-| Pasta | Conteúdo |
+| Folder | Contents |
 |---|---|
-| `src/nucleo` | Fórmulas e simulações, sem depender da tela |
-| `src/dados` | Tabelas de radiação usadas pelo clima |
-| `src/processos` | Roda os cálculos fora da tela principal |
-| `src/estado` | Dados abertos, desfazer e refazer |
-| `src/armazenamento` | Formato e arquivo do save. Em `exemplos`, um save da versão 5 para testar a conversão |
-| `src/visual` | 3D |
-| `src/telas` | Botões, sliders e avisos |
-| `src/textos` | Textos da interface, um arquivo por idioma |
-| `ferramentas` | Conversão das tabelas originais |
-| `testes` | Uso do programa no Chrome, e a Terra reduzida para conferir o clima |
+| `src/nucleo` | Formulas and simulations, independent of the screen |
+| `src/dados` | Radiation tables used by the climate model |
+| `src/processos` | Runs the computations off the main thread |
+| `src/estado` | Open data, undo and redo |
+| `src/armazenamento` | Save format and file. `exemplos` holds version 5 and 6 saves to test conversion |
+| `src/visual` | 3D (Three.js) |
+| `src/telas` | Buttons, sliders and warnings (Svelte) |
+| `src/textos` | Interface text, one file per language |
+| `ferramentas` | Conversion of the original tables |
+| `testes` | Browser tests, and a reduced Earth used to check the climate |
 
 ## Saves
 
-O programa salva sozinho no navegador, uma galáxia por save. O botão "Baixar galáxia" gera um arquivo `.galaxia` (um zip com os dados, sem modelos 3D), que pode ser aberto em outro navegador pela tela inicial. Limpar os dados do site apaga as galáxias salvas nele.
+The program saves automatically in the browser, one galaxy per save. "Baixar galáxia" (download galaxy) creates a `.galaxia` file (a zip with the data, no 3D models) that can be opened in another browser from the home screen. Clearing the site's data deletes the galaxies saved in it.
 
-## Dados de terceiros
+## License and third-party data
 
-- As tabelas de radiação em `src/dados` foram convertidas do [HEXTOR](https://github.com/BlueMarbleSpace/hextor), de Haqq-Misra e Hayworth, com licença MIT. O aviso está em `src/dados/LICENSE-HEXTOR.txt`.
-- A origem de `testes/dados/terra.bin` está em `testes/dados/LEIAME.md`.
+- Code under the [MIT license](LICENSE).
+- The radiation tables in `src/dados` were converted from [HEXTOR](https://github.com/BlueMarbleSpace/hextor), by Haqq-Misra and Hayworth, under the MIT license. The notice is in `src/dados/LICENSE-HEXTOR.txt`.
+- The source of `testes/dados/terra.bin` is described in `testes/dados/LEIAME.md`.

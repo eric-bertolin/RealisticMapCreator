@@ -9,27 +9,37 @@
   --destaque: #4cc3e6;
   --erro: #ff9a8b;
   --aviso: #e5b454;
+  --brilho: rgb(76 195 230 / 18%);
+  --sombra: 0 10px 30px rgb(0 0 0 / 45%);
   font: 15px/1.45 'Segoe UI', system-ui, sans-serif;
+  scrollbar-color: #2b3d55 transparent;
+  scrollbar-width: thin;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fundo); color: var(--texto); overflow: hidden; }
 h1 { margin: 0; font-size: 18px; font-weight: 600; }
-h2 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
-button, input[type='text'] {
+h2 { margin: 20px 0 8px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #b9c8da; }
+button, input[type='text'], select {
   min-height: 36px; padding: 0 14px; font: inherit; color: inherit;
   background: var(--campo); border: 1px solid var(--borda); border-radius: 6px;
+  transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s;
 }
+select { min-height: 34px; padding: 0 8px; font-size: 14px; cursor: pointer; }
+select:hover:not(:disabled), input[type='text']:hover { border-color: #35506e; }
+option { background: #0e1622; color: var(--texto); }
 button { cursor: pointer; }
-button:hover { border-color: var(--destaque); }
+button:hover { border-color: var(--destaque); background-color: #172435; }
+button:active:not(:disabled) { transform: translateY(1px); }
 .principal { background: var(--destaque); border-color: var(--destaque); color: #04202a; font-weight: 600; }
-.principal:hover { background: #74d4f0; }
+.principal:hover { background: #74d4f0; box-shadow: 0 0 14px var(--brilho); }
 .perigo { background: #b3392b; border-color: #b3392b; color: #fff; font-weight: 600; }
 .perigo:hover { background: #cc4636; border-color: #cc4636; }
 .claro { background: #e8ecf1; border-color: #e8ecf1; color: #10161f; font-weight: 600; }
 :focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
 input[type='range'] { width: 100%; margin: 6px 0; accent-color: var(--destaque); }
 button:disabled { opacity: 0.45; cursor: default; }
-button:disabled:hover { border-color: var(--borda); }
+button:disabled:hover { border-color: var(--borda); background-color: var(--campo); }
+.principal:disabled:hover { background: var(--destaque); border-color: var(--destaque); box-shadow: none; }
 button:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 label { display: flex; justify-content: space-between; margin-top: 12px; }
 output { color: var(--texto-fraco); font-variant-numeric: tabular-nums; }
@@ -50,20 +60,30 @@ output { color: var(--texto-fraco); font-variant-numeric: tabular-nums; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 8px 0; font-size: 13px; }
 dt { color: var(--texto-fraco); }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.dupla { display: flex; gap: 8px; margin: 6px 0; }
+.dupla > * { flex: 1; min-width: 0; }
+.dupla > button { padding: 0 8px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .painel {
   position: fixed; top: 16px; right: 16px; width: 340px; max-height: calc(100vh - 32px);
-  overflow-y: auto; padding: 18px;
+  overflow-x: hidden; overflow-y: auto; padding: 18px; scrollbar-gutter: stable;
   background: var(--painel); border: 1px solid var(--borda); border-radius: 10px;
+  /* Sem backdrop-filter: ele prenderia dentro do painel os quadros com position: fixed, como o parecer. */
+  box-shadow: var(--sombra), inset 0 1px 0 rgb(255 255 255 / 4%);
 }
 .rodape { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--borda); }
 dialog {
   max-width: 400px; padding: 20px; color: var(--texto);
   background: #0b111b; border: 1px solid var(--borda); border-radius: 10px;
+  box-shadow: var(--sombra), 0 0 0 1px rgb(76 195 230 / 8%);
 }
 dialog::backdrop { background: rgb(2 4 8 / 70%); }
-dialog h2 { margin: 0; font-size: 17px; }
+dialog h2 { margin: 0; font-size: 17px; letter-spacing: 0; text-transform: none; color: var(--texto); }
 dialog .linha { justify-content: flex-end; margin: 16px 0 0; }
 dialog .linha > .principal { flex: none; }
 @media (max-width: 720px) {
   .painel { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48vh; }
 }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--texto-fraco); }
+summary:hover { color: var(--texto); }
+details dl { margin-top: 8px; }

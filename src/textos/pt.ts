@@ -42,6 +42,72 @@ const ANOS_LUZ_POR_KPC = 3261.6;
 const anosLuz = (kpc: number): string => `${curto(Math.round(kpc * ANOS_LUZ_POR_KPC / 100) / 10)} mil anos-luz`;
 const vezesOSol = (dex: number): string => `${curto(10 ** dex)} × o Sol`;
 
+/** Minerais, gemas e rochas: nome, grupo e onde se formam. A ordem das chaves não importa; a das listas está em `nucleo/recursos.ts`. */
+const MINERAIS_TEXTO = {
+  cobre: { nome: 'Cobre', grupo: 'metais', onde: 'Pórfiros nos arcos de vulcões, sulfetos nas dorsais e bacias de rift com sal.' },
+  molibdenio: { nome: 'Molibdênio', grupo: 'metais', onde: 'Pórfiros nos arcos de vulcões, mais nos que ficam sobre continentes.' },
+  ouro: { nome: 'Ouro', grupo: 'preciosos', onde: 'Cordilheiras de choque (ouro orogênico), arcos de vulcões e escudos antigos.' },
+  prata: { nome: 'Prata', grupo: 'preciosos', onde: 'Veios rasos dos arcos de vulcões, sulfetos das dorsais e bacias com chumbo e zinco.' },
+  zinco: { nome: 'Zinco', grupo: 'metais', onde: 'Sulfetos das dorsais e bacias sedimentares, mais nas de calcário.' },
+  chumbo: { nome: 'Chumbo', grupo: 'metais', onde: 'Bacias sedimentares e de rift, e sulfetos das dorsais.' },
+  estanho: { nome: 'Estanho', grupo: 'metais', onde: 'Granitos das cordilheiras de choque, onde a crosta ficou grossa.' },
+  tungstenio: { nome: 'Tungstênio', grupo: 'metais', onde: 'Granitos das cordilheiras de choque e arcos sobre continentes.' },
+  ferro: { nome: 'Ferro', grupo: 'metais', onde: 'Formações ferríferas dos escudos antigos, no meio dos continentes.' },
+  niquel: { nome: 'Níquel', grupo: 'metais', onde: 'Rochas do manto (ofiolitos) apodrecidas em clima tropical, escudos antigos e derrames de basalto.' },
+  cobalto: { nome: 'Cobalto', grupo: 'metais', onde: 'Com o níquel tropical, em bacias de rift e nas crostas dos montes submarinos.' },
+  cromo: { nome: 'Cromo', grupo: 'metais', onde: 'Ofiolitos nas suturas das cordilheiras e grandes intrusões dos escudos.' },
+  platina: { nome: 'Platina', grupo: 'preciosos', onde: 'Grandes intrusões dos escudos antigos e ofiolitos.' },
+  aluminio: { nome: 'Alumínio (bauxita)', grupo: 'metais', onde: 'Solo lavado por milhões de anos em clima quente e úmido, longe das montanhas.' },
+  manganes: { nome: 'Manganês', grupo: 'metais', onde: 'Escudos antigos e nódulos no fundo do mar antigo e longe da costa.' },
+  titanio: { nome: 'Titânio', grupo: 'metais', onde: 'Areias pesadas nas praias, trazidas pelos rios.' },
+  uranio: { nome: 'Urânio', grupo: 'energia', onde: 'Escudos antigos e arenitos de bacias secas.' },
+  litio: { nome: 'Lítio', grupo: 'metais', onde: 'Salares em bacias secas perto de vulcões, e pegmatitos das cordilheiras de choque.' },
+  terrasRaras: { nome: 'Terras raras', grupo: 'metais', onde: 'Carbonatitos dos rifts e escudos, argilas de granito em clima úmido e areias de praia.' },
+  grafite: { nome: 'Grafite', grupo: 'industriais', onde: 'Rochas de carbono da vida, cozidas no fundo das cordilheiras e nos escudos.' },
+  sal: { nome: 'Sal', grupo: 'industriais', onde: 'Bacias e mares rasos que secaram em clima árido.' },
+  potassio: { nome: 'Potássio', grupo: 'industriais', onde: 'O último sal a se formar quando um mar raso seca de vez.' },
+  gipsita: { nome: 'Gipsita', grupo: 'industriais', onde: 'Bacias e mares rasos que secaram, junto com o sal.' },
+  fosfato: { nome: 'Fosfato', grupo: 'industriais', onde: 'Mares rasos com muita vida, entre as latitudes de 40°.' },
+  carvao: { nome: 'Carvão', grupo: 'energia', onde: 'Pântanos de bacias baixas e úmidas. Só se houve vida.' },
+  petroleo: { nome: 'Petróleo', grupo: 'energia', onde: 'Bacias sedimentares e plataformas. Só se houve vida.' },
+  gas: { nome: 'Gás natural', grupo: 'energia', onde: 'Bacias sedimentares mais fundas e camadas de carvão. Só se houve vida.' },
+} as const;
+
+const GEMAS_TEXTO = {
+  diamante: { nome: 'Diamante', onde: 'Kimberlitos dos escudos com mais de 2,5 bilhões de anos.' },
+  rubi: { nome: 'Rubi', onde: 'Mármores do fundo das cordilheiras de choque e basaltos alcalinos.' },
+  safira: { nome: 'Safira', onde: 'Basaltos alcalinos de rifts e pontos quentes, e cordilheiras de choque.' },
+  esmeralda: { nome: 'Esmeralda', onde: 'Contato de granitos com rochas do manto nas suturas, e xistos das cordilheiras.' },
+  aguaMarinha: { nome: 'Água-marinha', onde: 'Pegmatitos das cordilheiras de choque e dos escudos.' },
+  turmalina: { nome: 'Turmalina', onde: 'Pegmatitos das cordilheiras de choque e dos escudos.' },
+  topazio: { nome: 'Topázio', onde: 'Pegmatitos e granitos das cordilheiras de choque.' },
+  jade: { nome: 'Jade', onde: 'Rochas da subducção trazidas à superfície nas suturas.' },
+  opala: { nome: 'Opala', onde: 'Bacias sedimentares de clima seco e lavas dos arcos de vulcões.' },
+  ametista: { nome: 'Ametista e ágata', onde: 'Geodos em grandes derrames de basalto.' },
+  turquesa: { nome: 'Turquesa', onde: 'Arcos de vulcões com cobre, em clima seco.' },
+  peridoto: { nome: 'Peridoto', onde: 'Pedaços do manto trazidos por basaltos alcalinos, e ofiolitos.' },
+  granada: { nome: 'Granada', onde: 'Xistos e gnaisses das cordilheiras de choque e dos escudos.' },
+  ambar: { nome: 'Âmbar', onde: 'Resina de florestas enterrada em deltas e costas úmidas. Só se houve vida.' },
+} as const;
+
+const ROCHAS_TEXTO = {
+  basaltoOceanico: { nome: 'Basalto do fundo do mar', onde: 'Crosta nova, perto das dorsais, ainda sem sedimento.' },
+  argilaVermelha: { nome: 'Argila vermelha', onde: 'Poeira assentada no fundo do mar mais fundo e distante.' },
+  vasaCalcaria: { nome: 'Vasa calcária', onde: 'Conchas microscópicas, no fundo do mar acima de 4,5 km.' },
+  vasaSilicosa: { nome: 'Vasa silicosa', onde: 'Carapaças de sílica, no fundo do mar frio e cheio de vida.' },
+  basalto: { nome: 'Basalto', onde: 'Lava de pontos quentes e rifts.' },
+  andesito: { nome: 'Andesito', onde: 'Lava dos arcos de vulcões.' },
+  granito: { nome: 'Granito', onde: 'O corpo dos continentes.' },
+  gnaisse: { nome: 'Gnaisse', onde: 'Fundo das cordilheiras de choque e escudos antigos.' },
+  xisto: { nome: 'Xisto', onde: 'Flancos das cordilheiras de choque.' },
+  ardosia: { nome: 'Ardósia', onde: 'Borda das cordilheiras de choque, pouco aquecida.' },
+  peridotito: { nome: 'Peridotito (ofiolito)', onde: 'Pedaço do manto e do fundo do mar empurrado na sutura.' },
+  arenito: { nome: 'Arenito', onde: 'Desertos e bacias secas.' },
+  calcario: { nome: 'Calcário', onde: 'Mares rasos e quentes, com vida.' },
+  folhelho: { nome: 'Folhelho', onde: 'Lama de bacias úmidas, deltas e plataformas.' },
+  evaporito: { nome: 'Evaporito', onde: 'Bacias que secaram e deixaram sal.' },
+} as const;
+
 export const pt = {
   titulo: 'Realistic Map Creator',
   nomes: { galaxia: (n: number) => `Galáxia ${n}`, sistema: (n: number) => `Sistema ${n}`, numerado: (n: number) => `Planeta ${n}`,
@@ -49,7 +115,7 @@ export const pt = {
     copia: (nome: string, n: number) => (n === 1 ? `${nome} (cópia)` : `${nome} (cópia ${n})`) },
   planeta: {
     nome: 'Planeta',
-    etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', tempo: 'Tempo', editar: 'Editar' },
+    etapas: { planeta: 'Planeta', placas: 'Placas', continentes: 'Continentes', relevo: 'Relevo', clima: 'Clima', recursos: 'Recursos', tempo: 'Tempo', editar: 'Editar' },
     feita: 'pronta',
     desfazer: 'Desfazer', refazer: 'Refazer',
     desfazerAcao: (acao?: string) => (acao ? `Desfazer: ${acao}` : 'Nada para desfazer'),
@@ -78,6 +144,7 @@ export const pt = {
     velocidade: 'Órbitas ao abrir um sistema', velocidades: { parada: 'Paradas', lenta: 'Devagar', normal: 'Normais', rapida: 'Depressa' },
     unidades: 'Unidades', sistemas: { metrico: 'Métricas (°C, km, m, mm)', imperial: 'Americanas (°F, mi, pés, pol)' },
     unidadesAjuda: 'Só na tela. O save e a exportação continuam em unidades métricas.',
+    zonaHabitavel: 'Mostrar a zona habitável no sistema', zonaHabitavelAjuda: 'As faixas verde e amarela em volta de cada estrela. Esconder não muda nenhum cálculo.',
     idioma: 'Idioma', idiomas: { pt: 'Português' }, idiomaAjuda: 'Por enquanto, só português.',
   },
   deus: {
@@ -135,15 +202,8 @@ export const pt = {
       temperaturaMediaDoAno: 'Temperatura média do ano no chão, em °C.',
       chuvaDoAno: 'Chuva do ano, em mm.',
       rocha: 'Rocha da crosta, pelo número da legenda "rocha".',
-      'minerios/cobre': 'Chance de cobre, de 0 a 1: arcos de vulcões e dorsais.',
-      'minerios/ouro': 'Chance de ouro, de 0 a 1: arcos de vulcões, cordilheiras de choque e escudos antigos.',
-      'minerios/zinco': 'Chance de zinco, de 0 a 1: dorsais no fundo do mar.',
-      'minerios/estanho': 'Chance de estanho, de 0 a 1: cordilheiras de choque entre continentes.',
-      'minerios/ferro': 'Chance de ferro, de 0 a 1: escudos antigos no meio dos continentes.',
-      'minerios/diamante': 'Chance de diamante, de 0 a 1: escudos antigos no meio dos continentes.',
-      'minerios/sal': 'Chance de sal, de 0 a 1: bacias rasas em clima seco.',
-      'minerios/carvao': 'Chance de carvão, de 0 a 1: bacias baixas e úmidas. Só se houve vida.',
-      'minerios/petroleo': 'Chance de petróleo, de 0 a 1: bacias e plataformas. Só se houve vida.',
+      ...Object.fromEntries(Object.entries(MINERAIS_TEXTO).map(([k, m]) => [`minerios/${k}`, `Chance de ${m.nome.toLowerCase()}, de 0 a 1: ${m.onde}`])),
+      ...Object.fromEntries(Object.entries(GEMAS_TEXTO).map(([k, g]) => [`gemas/${k}`, `Chance de ${g.nome.toLowerCase()}, de 0 a 1: ${g.onde}`])),
       distanciaDaCosta: 'Distância até a costa, em km: positiva em terra, negativa no mar.',
       crosta: 'Tipo de crosta: 0 oceânica, 1 continental.',
       idadeDoFundoDoMar: 'Idade do fundo do mar, em milhões de anos. Zero em terra.',
@@ -174,6 +234,7 @@ planeta.json: dados gerais (planeta, ar, luz, estrelas, vizinhos, marés), legen
 grade/: mapas na grade do próprio programa, um cubo projetado na esfera. É a forma mais fiel aos cálculos.
 latlon/: os mesmos mapas em latitude e longitude (equirretangular), mais fáceis de usar em outros programas.
 mensal/: temperatura, chuva, vento, gelo e furacões em cada mês.
+minerios/ e gemas/ (dentro de grade/ e latlon/): a chance de cada mineral e gema, de 0 a 1. As rochas, os solos, a fertilidade e a produtividade ficam na própria grade/ e latlon/.
 historia/: onde estavam os continentes e as placas em cada momento da linha do tempo.
 imagens/: imagens PNG para ver o planeta.
 
@@ -282,7 +343,7 @@ Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, 
     dados: 'Neste momento', estrela: 'Idade da estrela', luz: 'Luz recebida', agua: 'Água que resta', placas: 'Placas',
     resta: (v: number) => (v >= 0.9995 ? 'toda' : v < 0.0005 ? 'nenhuma' : `${numero(v * 100, 1)}%`),
     eventos: 'O que aconteceu', tipos: { colisao: 'Continentes se juntaram', separacao: 'Continente se partiu', sumiu: 'Placa desapareceu' },
-    levou: 'Cálculo do movimento:', erro: 'Não foi possível calcular esse momento.',
+    levou: 'Cálculo do movimento', erro: 'Não foi possível calcular esse momento.',
     pergunta: 'Mudar o passado?',
     perde: {
       depois: (momento: number, ate: number) =>
@@ -645,6 +706,41 @@ Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, 
       mediterraneo: 'Vegetação mediterrânea', florestaSubtropical: 'Floresta subtropical', florestaTemperada: 'Floresta temperada',
       florestaMista: 'Floresta mista', taiga: 'Taiga', tundra: 'Tundra', gelo: 'Gelo',
     },
+  },
+  recursos: {
+    minerais: MINERAIS_TEXTO, gemas: GEMAS_TEXTO, rochas: ROCHAS_TEXTO,
+    telas: { minerais: 'Minerais', rochas: 'Rochas', gemas: 'Gemas', fertilidade: 'Fertilidade' },
+    tela: 'Mostrar',
+    explicacao: {
+      minerais: 'Chance de achar cada mineral em quantidade que valha a pena, pela história das placas e pelo clima. Escolha um para ver no globo.',
+      rochas: 'A rocha que aflora em cada lugar, a mais comum. No mar, o que cobre o fundo.',
+      gemas: 'Chance de achar cada gema. Escolha uma para ver no globo.',
+      fertilidade: 'O que o chão pode dar: o solo que se formaria com vegetação, a fertilidade dele e quanto as plantas poderiam crescer.',
+    },
+    grupos: { metais: 'Metais', preciosos: 'Metais preciosos', energia: 'Energia', industriais: 'Sais, fertilizantes e outros' },
+    mapas: { fertilidade: 'Fertilidade', produtividade: 'Produtividade', solo: 'Solo' },
+    ajudaDosMapas: {
+      fertilidade: 'Fertilidade natural do solo, de 0 a 100. Molissolos dos campos e andissolos dos vulcões são os mais férteis; oxissolos tropicais e espodossolos frios, os mais pobres.',
+      produtividade: 'Quanto a vegetação poderia crescer por ano, pela temperatura e pela chuva (modelo de Miami, Lieth, 1975).',
+      solo: 'Solo potencial: o que o clima, o relevo e os vulcões formariam com vegetação.',
+    },
+    solos: {
+      rocha: 'Rocha nua', gelissolo: 'Gelissolo (congelado)', andissolo: 'Andissolo (vulcânico)', aridissolo: 'Aridissolo (deserto)',
+      oxissolo: 'Oxissolo (tropical)', ultissolo: 'Ultissolo (subtropical)', alfissolo: 'Alfissolo (floresta)', molissolo: 'Molissolo (campo)',
+      espodossolo: 'Espodossolo (coníferas)', inceptissolo: 'Inceptissolo (montanha)', entissolo: 'Entissolo (várzea)',
+    } as Record<string, string>,
+    chanceBaixa: 'Pouca chance', chanceAlta: 'Muita chance', pobre: 'Pobre', fertil: 'Fértil',
+    porAno: (v: number) => `${numero(v)} g/m²/ano`,
+    parteBoa: (parte: number, maior: number) => (parte >= 0.01 ? porcento(parte) : parte > 0 ? '<1%' : maior >= 0.1 ? 'pouco' : 'nada'),
+    parteBoaAjuda: 'Parte da superfície com chance boa (40% ou mais). "Pouco": só chances menores; "nada": não se forma neste planeta.',
+    porcento, chance: (v: number) => porcento(v),
+    media: 'Média na terra', mediaFertilidade: (v: number) => `${numero(v)} de 100`,
+    calculando: 'Calculando os recursos do planeta', falta: 'Gere o planeta e espere o clima ficar pronto para ver os recursos.',
+    erro: 'Não foi possível calcular os recursos.',
+    ponto: 'Lugar clicado', clique: 'Clique no globo ou no mapa para ver os recursos de um lugar.', fechar: 'Fechar',
+    rocha: 'Rocha', solo: 'Solo', fertilidade: 'Fertilidade', produtividade: 'Produtividade', melhores: 'Mais prováveis', nenhum: 'Nada provável aqui',
+    semVida: 'O planeta não permite vida: não há carvão, petróleo, gás, fosfato, grafite, calcário nem âmbar.',
+    aviso: 'São chances, não certezas: mostram onde a geologia favorece cada recurso.',
   },
   medidas: {
     nome: 'Desempenho', previa: 'Prévia', relevo: 'Relevo e rios', completo: 'Planeta completo',

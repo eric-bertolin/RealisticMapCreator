@@ -106,13 +106,18 @@
   <h2>{t.eventos}</h2>
   <ul data-eventos>{#each eventos.slice(0, MAXIMO_DE_EVENTOS) as v, i (i)}<li><span>{t.curto(v.momentoMa)}</span>{t.tipos[v.tipo]}</li>{/each}</ul>
 {/if}
-{#if sessao.tempoDoAvanco !== null}<p class="ajuda">{t.levou} <span data-medida="avanco">{textos.medidas.segundos(sessao.tempoDoAvanco)}</span></p>{/if}
+<!-- Medição de desempenho, fechada como a da aba Relevo. -->
+{#if sessao.tempoDoAvanco !== null}
+  <details class="ajuda">
+    <summary>{textos.medidas.nome}</summary>
+    <dl><dt>{t.levou}</dt><dd data-medida="avanco">{textos.medidas.segundos(sessao.tempoDoAvanco)}</dd></dl>
+  </details>
+{/if}
 
 <style>
   .linha button { flex: 1; padding: 0 8px; white-space: nowrap; }
   progress { width: 100%; height: 6px; margin: 4px 0; accent-color: var(--destaque); }
   label[for='salto'] { align-items: center; }
-  select { min-height: 34px; padding: 0 8px; font: inherit; color: inherit; background: var(--campo); border: 1px solid var(--borda); border-radius: 6px; }
   ul { margin: 0; padding: 0; list-style: none; font-size: 13px; }
   li { display: flex; gap: 12px; padding: 3px 0; }
   li span { flex: none; width: 68px; color: var(--texto-fraco); font-variant-numeric: tabular-nums; }

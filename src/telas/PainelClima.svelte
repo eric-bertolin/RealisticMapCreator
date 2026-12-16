@@ -6,7 +6,7 @@
   import type { Vetor } from '../nucleo/grade';
   import { textos } from '../textos';
   import { MEDIA_DO_ANO, type Globo } from '../visual/globo';
-  import { CAMADAS, CHUVA_MENSAL, COR_DO_BIOMA, COR_DO_CLIMA, TEMPERATURA, degrade, type Camada } from '../visual/paletas';
+  import { CAMADAS_DO_CLIMA, CHUVA_MENSAL, COR_DO_BIOMA, COR_DO_CLIMA, TEMPERATURA, degrade, type CamadaDoClima as Camada } from '../visual/paletas';
   import GraficoDoAno from './GraficoDoAno.svelte';
 
   let { sessao, globo }: { sessao: Sessao; globo: Globo } = $props();
@@ -60,7 +60,7 @@
 {:else}
   <fieldset>
     <legend>{t.camada}</legend>
-    {#each CAMADAS as nome (nome)}
+    {#each CAMADAS_DO_CLIMA as nome (nome)}
       <label class:ativa={camada === nome}><input type="radio" name="camada" value={nome} bind:group={camada} />{t.camadas[nome]}</label>
     {/each}
   </fieldset>
@@ -149,7 +149,7 @@
   .legenda { margin: 8px 0; padding: 0; list-style: none; font-size: 13px; }
   .legenda li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
   .legenda i { flex: none; width: 14px; height: 14px; border-radius: 3px; }
-  .legenda b { margin-left: auto; font-weight: 400; color: var(--texto-fraco); }
+  .legenda b { flex: none; margin-left: auto; font-weight: 400; color: var(--texto-fraco); white-space: nowrap; }
   .lugar { display: flex; justify-content: space-between; align-items: center; margin: 0; }
   .lugar + .ajuda { margin-bottom: 4px; }
   .fechar { min-height: 28px; padding: 0 9px; }

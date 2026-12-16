@@ -3,8 +3,10 @@ import { lerTerra, montarClima } from './apoioDeTeste';
 import { CLIMAS } from './climas';
 import { DIAS_DO_MES, evaporacaoDoAno } from './clima';
 import { CLIMA, SOLO } from './constantes';
-import { areasDaFace, comMoldura, criarAmostra, ler, localizar, tabelas, totalDeCelulas } from './grade';
-import { FERTILIDADE, MINERAIS, SOLOS, faixasDasPlacas, mineraisDe, produtividade, rochaDe, soloDe, type LugarDaCrosta, type LugarDoSolo } from './recursos';
+import { areasDaFace, celulaDaDirecao, comMoldura, criarAmostra, ler, localizar, tabelas, totalDeCelulas } from './grade';
+import {
+  FERTILIDADE, GEMAS, MINERAIS, ROCHAS, SOLOS, faixasDasPlacas, gemasDe, mineraisDe, produtividade, rochaDe, soloDe, type LugarDaCrosta, type LugarDoSolo,
+} from './recursos';
 import { calcularRios } from './rios';
 import { concluir } from './tarefa';
 
@@ -102,27 +104,102 @@ describe('solo', () => {
   });
 });
 
-describe('rocha e minérios', () => {
+describe('rocha, minerais e gemas', () => {
   const crosta = (mudancas: Partial<LugarDaCrosta>): LugarDaCrosta => ({
-    continental: true, altura: 600, costa: 200, limite: 400, arco: 0, choque: 0, dorsal: 0, serraGasta: 0, pontoQuente: 0, umidade: 1, ...mudancas,
+    continental: true, altura: 600, costa: 200, limite: 400, arco: 0, choque: 0, dorsal: 0, serraGasta: 0, pontoQuente: 0, umidade: 1,
+    media: 12, chuva: 800, latitude: 40, idade: 100, vida: true, ...mudancas,
   });
-  const chance = (l: LugarDaCrosta, m: (typeof MINERAIS)[number], vida = true) => mineraisDe(l, vida)[MINERAIS.indexOf(m)]!;
+  const chance = (l: LugarDaCrosta, m: (typeof MINERAIS)[number]) => mineraisDe(l)[MINERAIS.indexOf(m)]!;
+  const gema = (l: LugarDaCrosta, g: (typeof GEMAS)[number]) => gemasDe(l)[GEMAS.indexOf(g)]!;
+  const rocha = (l: LugarDaCrosta) => ROCHAS[rochaDe(l)];
+  // Lugares típicos.
+  const arco = crosta({ arco: 0.9, limite: 150 }), escudo = crosta({ limite: 3000, costa: 1500 });
+  const choque = crosta({ choque: 0.9, limite: 200 }), sutura = crosta({ choque: 1, limite: 10 });
+  const dorsal = crosta({ continental: false, altura: -2500, dorsal: 1, idade: 1 });
+  const baciaSeca = crosta({ altura: 50, umidade: 0.1 }), baciaUmida = crosta({ altura: 50, umidade: 2, latitude: 25 });
+  const rift = crosta({ dorsal: 0.8, limite: 50 }), tropico = crosta({ media: 26, chuva: 2200, umidade: 1.6, latitude: 8 });
+  const abissal = crosta({ continental: false, altura: -5000, costa: -1500, idade: 80 });
 
-  it('liga cada minério à história das placas', () => {
-    expect(chance(crosta({ arco: 0.9 }), 'cobre')).toBeGreaterThan(0.5);
-    expect(chance(crosta({ continental: false, altura: -2500, dorsal: 1 }), 'zinco')).toBeGreaterThan(0.5);
-    expect(chance(crosta({ choque: 1 }), 'estanho')).toBeGreaterThan(0.4);
-    expect(chance(crosta({ limite: 3000, costa: 1500 }), 'diamante')).toBeGreaterThan(0.3);
-    expect(chance(crosta({}), 'diamante')).toBe(0);
-    expect(chance(crosta({ altura: 50, umidade: 0.1 }), 'sal')).toBeGreaterThan(0.5);
-    expect(chance(crosta({ altura: 50, umidade: 2 }), 'carvao')).toBeGreaterThan(0.3);
+  it('liga cada mineral ao lugar onde se forma', () => {
+    for (const m of ['cobre', 'molibdenio', 'ouro', 'prata'] as const) expect(chance(arco, m), m).toBeGreaterThan(0.4);
+    for (const m of ['cobre', 'zinco'] as const) expect(chance(dorsal, m), m).toBeGreaterThan(0.5);
+    for (const m of ['ouro', 'estanho', 'tungstenio'] as const) expect(chance(choque, m), m).toBeGreaterThan(0.4);
+    for (const m of ['ferro', 'ouro', 'platina'] as const) expect(chance(escudo, m), m).toBeGreaterThan(0.2);
+    expect(chance(sutura, 'cromo')).toBeGreaterThan(0.5);
+    expect(chance(tropico, 'aluminio')).toBeGreaterThan(0.6);
+    expect(chance(crosta({}), 'aluminio')).toBe(0);
+    expect(chance(abissal, 'manganes')).toBeGreaterThan(0.4);
+    expect(chance(rift, 'terrasRaras')).toBeGreaterThan(0.4);
+    expect(chance(crosta({ arco: 0.4, umidade: 0.05, altura: 3500 }), 'litio')).toBeGreaterThan(0.6);
+    expect(chance(crosta({ costa: 20 }), 'titanio')).toBeGreaterThan(0.3);
+    for (const m of ['sal', 'gipsita', 'potassio'] as const) expect(chance(baciaSeca, m), m).toBeGreaterThan(0.3);
+    expect(chance(baciaUmida, 'carvao')).toBeGreaterThan(0.3);
+    expect(chance(crosta({ altura: 50, latitude: 20 }), 'fosfato')).toBeGreaterThan(0.3);
+    expect(chance(crosta({ altura: 50, latitude: 60 }), 'fosfato')).toBe(0);
+    expect(chance(crosta({}), 'ferro')).toBe(0);
   });
 
-  it('sem vida, não há carvão nem petróleo', () => {
-    const bacia = crosta({ altura: 50, umidade: 2 });
-    expect(chance(bacia, 'carvao', false)).toBe(0);
-    expect(chance(bacia, 'petroleo', false)).toBe(0);
-    expect(chance(bacia, 'petroleo', true)).toBeGreaterThan(0);
+  it('o níquel de laterita precisa de rocha ultramáfica e clima tropical', () => {
+    const quente = { media: 26, chuva: 2200 };
+    expect(chance(crosta({ ...quente, choque: 1, limite: 10 }), 'niquel')).toBeGreaterThan(chance(sutura, 'niquel'));
+  });
+
+  it('sem vida, não há carvão, petróleo, gás, fosfato, grafite nem âmbar', () => {
+    const semVida = (l: LugarDaCrosta) => ({ ...l, vida: false });
+    for (const m of ['carvao', 'petroleo', 'gas', 'fosfato'] as const) {
+      expect(chance(semVida(baciaUmida), m), m).toBe(0);
+      expect(chance(baciaUmida, m), m).toBeGreaterThan(0);
+    }
+    expect(chance(semVida(escudo), 'grafite')).toBe(0);
+    expect(gema(semVida(crosta({ altura: 50, costa: 100, umidade: 1.5 })), 'ambar')).toBe(0);
+    expect(gema(crosta({ altura: 50, costa: 100, umidade: 1.5 }), 'ambar')).toBeGreaterThan(0);
+  });
+
+  it('liga cada gema ao lugar onde se forma', () => {
+    expect(gema(escudo, 'diamante')).toBeGreaterThan(0.3);
+    expect(gema(crosta({}), 'diamante')).toBe(0);
+    expect(gema(choque, 'rubi')).toBeGreaterThan(0.3);
+    expect(gema(crosta({ pontoQuente: 1 }), 'safira')).toBeGreaterThan(0.4);
+    for (const g of ['esmeralda', 'jade'] as const) expect(gema(sutura, g), g).toBeGreaterThan(0.4);
+    for (const g of ['turmalina', 'aguaMarinha', 'topazio', 'granada'] as const) expect(gema(choque, g), g).toBeGreaterThan(0.3);
+    expect(gema(crosta({ altura: 50, umidade: 0.1 }), 'opala')).toBeGreaterThan(0.3);
+    expect(gema(crosta({ pontoQuente: 1 }), 'ametista')).toBeGreaterThan(0.4);
+    expect(gema(crosta({ arco: 0.9, umidade: 0.05 }), 'turquesa')).toBeGreaterThan(0.4);
+    expect(gema(crosta({ arco: 0.9, umidade: 2 }), 'turquesa')).toBe(0);
+    expect(gema(crosta({ pontoQuente: 1 }), 'peridoto')).toBeGreaterThan(0.3);
+  });
+
+  it('na Terra calculada, a bauxita fica nos lugares onde ela existe', () => {
+    const n = 128, { altura } = lerTerra(), clima = montarClima(altura, n);
+    const g = Math.round(Math.sqrt(clima.ar.temperatura.length / 72)), origem = totalDeCelulas(g);
+    const meses = (campo: Float32Array) => Array.from({ length: 12 }, (_, m) => comMoldura(campo.subarray(m * origem, (m + 1) * origem), g));
+    const t = meses(clima.ar.temperatura), p = meses(clima.chuva), a = criarAmostra(), mes = new Float64Array(12);
+    const bauxita = (lat: number, lon: number) => {
+      const r = Math.PI / 180, x = Math.cos(lat * r) * Math.cos(lon * r), y = Math.sin(lat * r), z = -Math.cos(lat * r) * Math.sin(lon * r);
+      const h = Math.max(1, altura[celulaDaDirecao(n, x, y, z)]!);
+      localizar(g, x, y, z, a);
+      let media = 0, ano = 0;
+      for (let m = 0; m < 12; m++) {
+        mes[m] = ler(t[m]!, a) - (CLIMA.quedaPorKm * h) / 1000;
+        media += mes[m]! / 12; ano += Math.max(0, ler(p[m]!, a)) * DIAS_DO_MES;
+      }
+      const l = crosta({ altura: h, media, chuva: ano, umidade: ano / Math.max(60, evaporacaoDoAno(mes)), latitude: Math.abs(lat) });
+      return chance(l, 'aluminio');
+    };
+    // Grandes distritos de bauxita: Boké (Guiné), Jamaica e Trombetas (Pará). Weipa (Austrália) fica de fora: ali o clima calculado
+    // dá 711 mm de chuva no ano, e o real passa de 1700 mm.
+    const onde = { guine: bauxita(11, -14), jamaica: bauxita(18.2, -77.3), para: bauxita(-1.5, -56.4) };
+    const fora = { saara: bauxita(23, 10), europa: bauxita(48, 10), siberia: bauxita(60, 100), patagonia: bauxita(-45, -69) };
+    if (process.env.MOSTRAR) console.log('Bauxita na Terra calculada:', onde, fora);
+    for (const [lugar, v] of Object.entries(onde)) expect(v, lugar).toBeGreaterThan(0.3);
+    for (const [lugar, v] of Object.entries(fora)) expect(v, lugar).toBe(0);
+  });
+
+  it('nenhuma chance passa da máxima', () => {
+    for (const l of [arco, escudo, choque, sutura, dorsal, baciaSeca, baciaUmida, rift, tropico, abissal]) {
+      for (const v of mineraisDe(l)) expect(v).toBeLessThanOrEqual(0.9 + 1e-6);
+      for (const v of gemasDe(l)) expect(v).toBeLessThanOrEqual(0.9 + 1e-6);
+    }
   });
 
   it('põe vulcões, cordilheiras e dorsais nas mesmas faixas do relevo', () => {
@@ -136,12 +213,25 @@ describe('rocha e minérios', () => {
   });
 
   it('classifica a rocha', () => {
-    const r = (l: LugarDaCrosta) => rochaDe(l);
-    expect(r(crosta({ continental: false, altura: -4000 }))).toBe(0);
-    expect(r(crosta({ arco: 0.9 }))).toBe(1);
-    expect(r(crosta({ choque: 0.9 }))).toBe(2);
-    expect(r(crosta({ limite: 3000, costa: 1500 }))).toBe(3);
-    expect(r(crosta({ altura: 50 }))).toBe(4);
-    expect(r(crosta({}))).toBe(5);
+    expect(rocha(dorsal)).toBe('basaltoOceanico');
+    expect(rocha(crosta({ continental: false, altura: -3000, costa: -800 }))).toBe('vasaCalcaria');
+    expect(rocha(abissal)).toBe('argilaVermelha');
+    expect(rocha({ ...abissal, latitude: 65 })).toBe('vasaSilicosa');
+    expect(rocha({ ...abissal, altura: -3000, vida: false })).toBe('argilaVermelha');
+    expect(rocha(arco)).toBe('andesito');
+    expect(rocha(crosta({ pontoQuente: 1 }))).toBe('basalto');
+    expect(rocha(rift)).toBe('basalto');
+    expect(rocha(sutura)).toBe('peridotito');
+    expect(rocha(choque)).toBe('gnaisse');
+    expect(rocha(crosta({ choque: 0.6 }))).toBe('xisto');
+    expect(rocha(crosta({ choque: 0.35 }))).toBe('ardosia');
+    expect(rocha(escudo)).toBe('gnaisse');
+    expect(rocha(crosta({ altura: 50, umidade: 0.1 }))).toBe('evaporito');
+    expect(rocha(crosta({ altura: 50, umidade: 0.4 }))).toBe('arenito');
+    expect(rocha(crosta({ altura: 50, media: 25 }))).toBe('calcario');
+    expect(rocha(crosta({ altura: 50 }))).toBe('folhelho');
+    expect(rocha(crosta({ altura: -100, media: 25 }))).toBe('calcario');
+    expect(rocha(crosta({ umidade: 0.1 }))).toBe('arenito');
+    expect(rocha(crosta({}))).toBe('granito');
   });
 });

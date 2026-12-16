@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const medida = (page: Page, nome: string) => page.locator(`[data-medida="${nome}"]`);
 const numero = async (page: Page, nome: string) =>
-  Number((await medida(page, nome).innerText()).replace(' s', '').replace(',', '.'));
+  Number(((await medida(page, nome).textContent()) ?? '').replace(' s', '').replace(',', '.'));
 const botao = (page: Page, nome: string) => page.getByRole('button', { name: nome });
 /** Etapa no alto do painel. O nome inclui o número ou o "pronta". */
 const aba = (page: Page, nome: string) => page.locator('nav button', { hasText: nome });
@@ -251,6 +251,69 @@ test('exporta o planeta com os mapas, o histórico e as imagens', async ({ page 
   expect(trava).toBeLessThan(200);
 });
 
+test('mostra minerais, rochas, gemas, solo, fertilidade e produtividade no globo antes de exportar', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await ateAsPlacas(page);
+  await sortearTudo(page);
+  await botao(page, 'Gerar planeta').click();
+  await gerado(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { pior: number };
+    w.pior = 0;
+    let antes = performance.now();
+    setInterval(() => { const t = performance.now(); w.pior = Math.max(w.pior, t - antes); antes = t; }, 5);
+  });
+  const inicio = Date.now();
+  await aba(page, 'Recursos').click();
+  await expect(page.locator('[data-mineral="ouro"]')).toBeVisible({ timeout: 60_000 });
+  const segundos = (Date.now() - inicio) / 1000, trava = await page.evaluate(() => (window as unknown as { pior: number }).pior);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('recursos-minerais.png') });
+
+  // Trocar de mineral muda o globo; o lugar clicado lista o que há nele.
+  await page.locator('[data-mineral="cobre"]').click();
+  await expect(page.locator('[data-recurso="cobre"]')).toBeVisible();
+  await page.mouse.click(CENTRO.x, CENTRO.y);
+  await expect(page.locator('[data-ponto-recursos]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath('recursos-cobre.png') });
+
+  await page.getByRole('radio', { name: 'Rochas' }).check({ force: true });
+  const partes = await page.locator('[data-legenda-rochas] li b').allTextContents();
+  const soma = partes.reduce((t, p) => t + Number(p.replace('%', '').replace(',', '.')), 0);
+  expect(soma).toBeGreaterThan(97);
+  expect(soma).toBeLessThan(103);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath('recursos-rochas.png') });
+
+  await page.getByRole('radio', { name: 'Gemas' }).check({ force: true });
+  await page.locator('[data-gema="esmeralda"]').click();
+  await expect(page.locator('[data-recurso="esmeralda"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath('recursos-gemas.png') });
+
+  await page.getByRole('radio', { name: 'Fertilidade' }).check({ force: true });
+  await expect(page.locator('[data-media="fertilidade"]')).toContainText('de 100');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath('recursos-fertilidade.png') });
+  await exato(page, 'Produtividade').click();
+  await expect(page.locator('[data-media="produtividade"]')).toContainText('g/m²/ano');
+  await exato(page, 'Solo').click();
+  await expect(page.locator('[data-legenda-solos] li').first()).toBeVisible();
+  await exato(page, 'Ver mapa plano').click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('recursos-solo-mapa.png') });
+  await exato(page, 'Ver globo').click();
+
+  // Ao sair da aba, o globo volta à cor natural; ao voltar, os recursos já estão prontos.
+  await aba(page, 'Clima').click();
+  await aba(page, 'Recursos').click();
+  await expect(page.locator('[data-legenda-solos]')).toBeVisible();
+  console.log(JSON.stringify({ recursos: segundos, travaRecursos: Math.round(trava) }));
+  expect(segundos).toBeLessThan(15);
+  expect(trava).toBeLessThan(200);
+});
+
 test('salva sozinho, reabre igual e cria outro planeta sem mexer no primeiro', async ({ page }) => {
   await ateAsPlacas(page);
   await sortearTudo(page);
@@ -377,7 +440,7 @@ test('avança 500 milhões de anos, volta, edita o passado e reabre', async ({ p
   });
   await page.locator('#salto').selectOption('500');
   await botao(page, 'Avançar no tempo').click();
-  await expect(medida(page, 'avanco')).toBeVisible({ timeout: 90_000 });
+  await expect(medida(page, 'avanco')).toBeAttached({ timeout: 90_000 });
   const avanco = await numero(page, 'avanco'), trava = Math.round(await page.evaluate(() => (window as unknown as { pior: number }).pior));
   expect(await momento(page)).toBe(500);
   await refeito(page);
@@ -878,6 +941,8 @@ test('cria um gigante gasoso com satélites e anéis, e um planeta anão', async
 
   await botao(page, 'Ver sistema').click();
   await expect(page.locator('[data-lua]')).toHaveCount(1);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: info.outputPath('sistema-aneis-e-estrela.png') });
   await naLista(page, 'Planeta 1').first().click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: info.outputPath('sistema-com-luas.png') });
@@ -1003,11 +1068,32 @@ test('duas e três estrelas, anã branca e buraco negro', async ({ page }, info)
   console.log(JSON.stringify({ quadrosComTresEstrelas: quadros }));
   expect(quadros).toBeGreaterThanOrEqual(30);
 
+  // O cinturão também escolhe em volta de quem gira.
+  await botao(page, 'Adicionar cinturão').click();
+  const emB = page.locator('section[data-escolhido]').getByRole('radio', { name: 'Estrela B', exact: true });
+  await emB.check({ force: true });
+  await expect(emB).toBeChecked();
+
+  // A zona habitável some pelo painel, e os Ajustes mostram a mesma escolha.
+  await page.getByRole('checkbox', { name: 'Mostrar a zona habitável', exact: true }).uncheck();
+  await exato(page, 'Ajustes').click();
+  await expect(page.getByRole('checkbox', { name: 'Mostrar a zona habitável no sistema' })).not.toBeChecked();
+  await page.getByRole('checkbox', { name: 'Mostrar a zona habitável no sistema' }).check();
+  await exato(page, 'Fechar').click();
+  await expect(page.getByRole('checkbox', { name: 'Mostrar a zona habitável', exact: true })).toBeChecked();
+  // Ver galáxia só na vista do sistema, e não na da estrela já criada.
+  await expect(exato(page, 'Ver galáxia')).toBeVisible();
+  await botao(page, 'Ver estrela').click();
+  await expect(exato(page, 'Ver galáxia')).toHaveCount(0);
+  await exato(page, 'Ver sistema').click();
+
   await page.waitForTimeout(600);
   await salvo(page);
   await reabrir(page);
   await expect(page.locator('[data-estrelas]')).toContainText('Buraco negro');
   expect(await planetas(page)).toBe(1);
+  await page.locator('[data-pequeno]').first().click();
+  await expect(page.locator('section[data-escolhido]').getByRole('radio', { name: 'Estrela B', exact: true })).toBeChecked();
 });
 
 test.describe('galáxia e tela inicial', () => {
@@ -1062,6 +1148,7 @@ test.describe('galáxia e tela inicial', () => {
     await expect(page.locator('[data-aviso="metais"]')).toBeHidden();
     await novoPlaneta(page);
     await botao(page, 'Criar planeta').click();
+    await exato(page, 'Ver sistema').click();
     await exato(page, 'Ver galáxia').click();
     await expect(page.locator('[data-planetas-do-sistema="1"]')).toBeVisible();
     await page.locator('#nome-do-sistema').fill('Perto do centro');
@@ -1145,6 +1232,7 @@ test.describe('galáxia e tela inicial', () => {
 
     // Duplicar a galáxia na tela inicial.
     await salvo(page);
+    await exato(page, 'Ver sistema').click();
     await exato(page, 'Ver galáxia').click();
     await exato(page, 'Tela inicial').click();
     await exato(page, 'Carregar').click();

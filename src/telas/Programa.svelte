@@ -22,6 +22,7 @@
   // A qualidade escolhida nos ajustes vale para as vistas que abrirem depois; a nitidez, na hora.
   $effect.pre(() => usarQualidade(preferencias.qualidade));
   import PainelClima from './PainelClima.svelte';
+  import PainelRecursos from './PainelRecursos.svelte';
   import PainelContinentes from './PainelContinentes.svelte';
   import PainelEditar from './PainelEditar.svelte';
   import PainelEstrela from './PainelEstrela.svelte';
@@ -57,6 +58,7 @@
     continentes: sessao.escolhas.continentes !== null,
     relevo: sessao.relevoAtual,
     clima: sessao.relevoAtual && sessao.clima !== null,
+    recursos: sessao.recursosAtuais !== null,
     tempo: sessao.ultimo > 0,
     editar: sessao.retoques !== null,
   });
@@ -216,24 +218,34 @@
 
 {#if lugar !== 'inicio' && lugar !== 'nova'}
 <header>
+  <!-- Sempre na mesma ordem: para onde ir, desfazer e refazer, como ver, ajustes. -->
   <div class="botoes">
     {#if lugar === 'galaxia'}
       <button type="button" onclick={irParaOInicio}>{textos.inicio.telaInicial}</button>
     {:else}
-      <button type="button" onclick={verGalaxia}>{t.verGalaxia}</button>
-      <button type="button" disabled={!sessao.paraDesfazer} title={t.desfazerAcao(sessao.paraDesfazer)}
-      onclick={() => voltar(sessao.desfazer())}>{t.desfazer}</button>
-    <button type="button" disabled={!sessao.paraRefazer} title={t.refazerAcao(sessao.paraRefazer)}
-      onclick={() => voltar(sessao.refazer())}>{t.refazer}</button>
+      <!-- Ver galáxia só na vista do sistema; na estrela ainda não criada, é a única saída. -->
+      {#if lugar === 'sistema' || (lugar === 'estrela' && !sessao.sistema.estrelaCriada)}
+        <button type="button" onclick={verGalaxia}>{t.verGalaxia}</button>
+      {/if}
+      {#if lugar === 'planeta' || (lugar === 'estrela' && sessao.sistema.estrelaCriada)}
+        <button type="button" onclick={() => irPara('sistema')}>{t.verSistema}</button>
+      {/if}
+      <span class="grupo">
+        <button type="button" disabled={!sessao.paraDesfazer} title={t.desfazerAcao(sessao.paraDesfazer)}
+          onclick={() => voltar(sessao.desfazer())}>{t.desfazer}</button>
+        <button type="button" disabled={!sessao.paraRefazer} title={t.refazerAcao(sessao.paraRefazer)}
+          onclick={() => voltar(sessao.refazer())}>{t.refazer}</button>
+      </span>
     {/if}
-    {#if lugar === 'planeta' || (lugar === 'estrela' && sessao.sistema.estrelaCriada)}
-      <button type="button" onclick={() => irPara('sistema')}>{t.verSistema}</button>
-    {/if}
-    {#if lugar === 'planeta' && (desenhando || !emMapa || !rochoso)}
-      <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
-    {/if}
-    {#if lugar === 'planeta' && !desenhando && rochoso}
-      <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
+    {#if lugar === 'planeta'}
+      <span class="grupo">
+        {#if desenhando || !emMapa || !rochoso}
+          <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
+        {/if}
+        {#if !desenhando && rochoso}
+          <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
+        {/if}
+      </span>
     {/if}
     <Ajustes exportar={lugar === 'planeta' ? exportarPlaneta : undefined} podeExportar={sessao.podeExportar && !desenhando} exportando={sessao.exportando} />
   </div>
@@ -285,6 +297,7 @@
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
     {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
     {:else if etapa === 'clima'}<PainelClima {sessao} {globo} />
+    {:else if etapa === 'recursos'}<PainelRecursos {sessao} {globo} />
     {:else if etapa === 'editar'}<PainelEditar {sessao} {globo} />
     {:else}<PainelTempo {sessao} {globo} />{/if}
     {#if sessao.erro}<p class="erro" role="alert">{sessao.erro}</p>{/if}
@@ -330,20 +343,29 @@
   }
   header > * { pointer-events: auto; }
   header p { margin: 0; color: var(--texto-fraco); font-size: 13px; }
-  .momento { border-color: var(--destaque); }
-  .botoes { display: flex; flex-wrap: wrap; gap: 8px; }
-  nav { display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 6px; margin: 12px -18px 14px; padding: 0 12px; border-bottom: 1px solid var(--borda); }
+  .momento { border-color: var(--destaque); box-shadow: 0 0 12px var(--brilho); }
+  .botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .botoes > :global(button), .grupo > button, .momento { background-color: rgb(19 29 43 / 85%); backdrop-filter: blur(4px); box-shadow: 0 4px 14px rgb(0 0 0 / 35%); }
+  .botoes > :global(button:hover:not(:disabled)), .grupo > button:hover:not(:disabled) { background-color: #172435; }
+  /* Desfazer e Refazer, e Girar e Ver mapa, ficam colados como um só controle. */
+  .grupo { display: inline-flex; }
+  .grupo > button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .grupo > button + button { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .grupo > button:hover { position: relative; z-index: 1; }
+  /* Etapas em duas linhas de quatro: o número em cima e o nome embaixo. */
+  nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 2px; margin: 12px -18px 14px; padding: 0 12px 10px; border-bottom: 1px solid var(--borda); }
   nav button {
-    display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px 8px; font-size: 13.5px;
-    background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-fraco);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 0; padding: 5px 2px 4px; font-size: 12.5px;
+    background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 4px 4px 0 0; color: var(--texto-fraco);
   }
-  nav button:hover { color: var(--texto); }
-  nav .ativa { color: var(--texto); border-bottom-color: var(--destaque); }
+  nav button:hover:not(:disabled) { color: var(--texto); background: rgb(255 255 255 / 3%); }
+  nav .ativa { color: var(--texto); border-bottom-color: var(--destaque); background: rgb(76 195 230 / 7%); }
   .numero {
     display: grid; place-items: center; width: 19px; height: 19px; font-size: 12px;
     border: 1px solid var(--borda); border-radius: 50%;
   }
   .numero.feita { background: var(--destaque); border-color: var(--destaque); }
+  .ativa .numero:not(.feita) { border-color: var(--destaque); color: var(--destaque); }
   .numero svg { width: 11px; fill: none; stroke: #04202a; stroke-width: 2; }
   @media (max-width: 720px) {
     header { right: 16px; }

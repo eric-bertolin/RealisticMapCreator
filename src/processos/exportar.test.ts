@@ -5,7 +5,8 @@ import { GRADE_DO_CLIMA, resumirTerreno } from '../nucleo/clima';
 import { TERRA } from '../nucleo/constantes';
 import { LATLON_PEQUENO, exportarPlaneta, type PedidoDeExportacao } from '../nucleo/exportacao';
 import { celulaDaDirecao, GRADE_MEDIA, totalDeCelulas } from '../nucleo/grade';
-import { MINERAIS, SOLOS, FERTILIDADE } from '../nucleo/recursos';
+import { calcularRecursos, paraTela, semMoldura } from '../nucleo/mapaDeRecursos';
+import { GEMAS, MINERAIS, SOLOS, FERTILIDADE } from '../nucleo/recursos';
 import { calcularSuperficie } from '../nucleo/superficie';
 import { concluir } from '../nucleo/tarefa';
 import { tarefas } from './tarefas';
@@ -62,6 +63,8 @@ describe('exportação do planeta', () => {
     }
     expect(json.arquivos.find((a) => a.caminho === 'grade/altura.bin')!.descricao).toBe('Altura do chão');
     for (const m of MINERAIS) expect(arquivos[`grade/minerios/${m}.bin`], m).toBeDefined();
+    for (const g of GEMAS) expect(arquivos[`grade/gemas/${g}.bin`], g).toBeDefined();
+    expect(arquivos['grade/minerios/diamante.bin']).toBeUndefined();
     expect(arquivos['latlon/mensal/temperatura.bin']!.byteLength).toBe(LATLON_PEQUENO.largura * LATLON_PEQUENO.altura * 2 * 13);
     expect(arquivos[`${json.historia[0]!.pasta}grade/crosta.bin`]).toBeDefined();
   });
@@ -97,6 +100,21 @@ describe('exportação do planeta', () => {
     const algum = (m: string) => ler(`grade/minerios/${m}.bin`).v.some((v) => v > 50);
     expect(algum('cobre')).toBe(true);
     expect(algum('zinco')).toBe(true);
+  });
+
+  it('mostra na tela os mesmos recursos que exporta', () => {
+    const tela = paraTela(concluir(calcularRecursos(pedido))), mn = tela.mn, m = 6 * (mn + 2) ** 2;
+    const comparar = (pilha: Uint8Array, i: number, caminho: string) => {
+      const naTela = semMoldura(pilha.subarray(i * m, (i + 1) * m), mn), arquivo = ler(caminho).v;
+      expect(naTela.length, caminho).toBe(arquivo.length);
+      for (let k = 0; k < arquivo.length; k += 97) expect(naTela[k], caminho).toBe(arquivo[k]);
+    };
+    MINERAIS.forEach((nome, i) => comparar(tela.minerais, i, `grade/minerios/${nome}.bin`));
+    GEMAS.forEach((nome, i) => comparar(tela.gemas, i, `grade/gemas/${nome}.bin`));
+    comparar(tela.rocha, 0, 'grade/rocha.bin');
+    // Os resumos somam a superfície inteira.
+    expect(tela.resumo.rochas.reduce((t, v) => t + v, 0)).toBeCloseTo(1, 3);
+    expect(tela.resumo.solos.reduce((t, v) => t + v, 0)).toBeCloseTo(1, 3);
   });
 
   it('gera PNGs válidos', () => {

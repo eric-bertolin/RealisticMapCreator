@@ -11,7 +11,7 @@ import { CAMADAS_POR_FACE, type ClimaParaTela, type RelevoParaTela } from '../pr
 import { criarCeu } from './ceu';
 import { Fitas } from './fitas';
 import { tracarLinhas } from './linhas';
-import { CAMADAS, LARGURA_DA_PALETA, montarPaleta, type Camada } from './paletas';
+import { CAMADAS, LARGURA_DA_PALETA, LINHAS_DA_PALETA, montarPaleta, type Camada } from './paletas';
 import { Setas } from './setas';
 import { detalhe, nitidez } from './qualidade';
 import type { Aneis } from '../nucleo/astros';
@@ -27,7 +27,8 @@ const RAIO_DO_HALO = 1.06;
 const GIRO_POR_SEGUNDO = (2 * Math.PI) / 60;
 const SOL = new THREE.Vector3(-0.75, 0.45, 0.9).normalize();
 /** Camadas que cobrem rios e linhas, para a cor poder ser lida. */
-const SEM_RIOS: readonly Camada[] = ['temperatura', 'chuva', 'ventos', 'correntes', 'furacoes'];
+const SEM_RIOS: readonly Camada[] = ['temperatura', 'chuva', 'ventos', 'correntes', 'furacoes', 'recurso'];
+type NomeDaTextura = 'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal' | 'recurso';
 /** Posição da média do ano entre as camadas mensais. */
 export const MEDIA_DO_ANO = CAMADAS_POR_FACE - 1;
 /** Pontos desenhados e lidos por quadro, ao fotografar o mapa. */
@@ -125,10 +126,13 @@ export class Globo {
     escolhida: { value: -1 }, pincel: { value: new THREE.Vector4() }, marca: { value: new THREE.Vector4() },
     celulasDoDesenho: { value: 1 }, celulas: { value: 1 }, retocando: { value: false },
     camada: { value: 0 }, comVida: { value: 1 }, mes: { value: new THREE.Vector3(MEDIA_DO_ANO, MEDIA_DO_ANO, 1) },
+    ladoDoRecurso: { value: 1 }, linhaDoRecurso: { value: 0 }, recursoCategoria: { value: false }, recursoNoMar: { value: true },
   };
-  #texturas: Record<'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal', { value: THREE.DataArrayTexture | null }> = {
-    altura: { value: null }, desenho: { value: null }, vida: { value: null }, esteril: { value: null }, mensal: { value: null },
+  #texturas: Record<NomeDaTextura, { value: THREE.DataArrayTexture | null }> = {
+    altura: { value: null }, desenho: { value: null }, vida: { value: null }, esteril: { value: null }, mensal: { value: null }, recurso: { value: null },
   };
+  /** Dados do mapa de recurso que está na placa de vídeo. */
+  #recursoDe: Uint8Array | null = null;
   #paleta: THREE.DataTexture;
   /** `vista`: longitude e latitude do centro, e tela por radiano. */
   #vista = { plano: { value: false }, vista: { value: new THREE.Vector4(0, 0, 1, 1) }, desvioDaTela: { value: 0 } };
@@ -173,7 +177,7 @@ export class Globo {
     this.#camera.position.set(0.6, 1.1, 4.2);
 
     const malha = new THREE.PlaneGeometry(1, 1, detalhe.divisoes, detalhe.divisoes);
-    this.#paleta = new THREE.DataTexture(montarPaleta(), LARGURA_DA_PALETA, 4);
+    this.#paleta = new THREE.DataTexture(montarPaleta(), LARGURA_DA_PALETA, LINHAS_DA_PALETA);
     this.#paleta.needsUpdate = true;
     const comuns = { ...this.#texturas, paleta: { value: this.#paleta }, ...this.#luz, ...this.#modo, ...this.#mundo };
     this.#faces = Array.from({ length: 6 }, (_, face) => new THREE.ShaderMaterial({
@@ -272,7 +276,7 @@ export class Globo {
   }
 
   #trocar(
-    nome: 'altura' | 'desenho' | 'vida' | 'esteril' | 'mensal', dados: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>, lado: number, camadas: number,
+    nome: NomeDaTextura, dados: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>, lado: number, camadas: number,
     formato: THREE.PixelFormat = THREE.RGBAFormat, tipo: THREE.TextureDataType = THREE.UnsignedByteType,
     filtro: THREE.MagnificationTextureFilter = THREE.LinearFilter,
   ): void {
@@ -416,6 +420,21 @@ export class Globo {
     this.#modo.camada.value = CAMADAS.indexOf(nome);
     this.#tracarFluxo();
     this.#atualizarModo();
+  }
+  /**
+   * Mapa da aba Recursos, para a camada 'recurso': um byte por célula, com moldura, nas 6 faces de `lado` + 2.
+   * `linha` é a linha da paleta; `categoria`, se o byte é um número da legenda (rocha, solo) e não um valor de 0 a 255.
+   * `noMar`: o mapa vale também no fundo do mar.
+   */
+  mostrarRecurso(dados: Uint8Array, lado: number, linha: number, categoria: boolean, noMar: boolean): void {
+    if (dados !== this.#recursoDe) {
+      this.#recursoDe = dados;
+      const copia = dados.byteOffset || dados.byteLength !== dados.buffer.byteLength ? dados.slice() : dados;
+      this.#trocar('recurso', copia as Uint8Array<ArrayBuffer>, lado + 2, 6, THREE.RedFormat, THREE.UnsignedByteType, categoria ? THREE.NearestFilter : THREE.LinearFilter);
+    }
+    this.#modo.ladoDoRecurso.value = lado; this.#modo.linhaDoRecurso.value = linha;
+    this.#modo.recursoCategoria.value = categoria; this.#modo.recursoNoMar.value = noMar;
+    this.#mudou = true;
   }
   /** Com a vegetação que o clima permite, ou só rocha e solo. */
   set comVida(sim: boolean) { this.#modo.comVida.value = sim ? 1 : 0; this.#mudou = true; }

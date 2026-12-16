@@ -1,10 +1,13 @@
 /** Cores das camadas. A legenda da tela e a placa de vídeo usam estas mesmas listas. */
 import { BIOMA_DO_CLIMA, CLIMAS, LISTA_DE_BIOMAS, type Bioma, type SiglaDoClima } from '../nucleo/climas';
 
-export type Camada =
+export type CamadaDoClima =
   | 'natural' | 'altitude' | 'temperatura' | 'chuva' | 'ventos' | 'correntes' | 'climas' | 'biomas' | 'furacoes';
-export const CAMADAS: readonly Camada[] =
+/** As do clima, e a dos recursos, que mostra o mapa escolhido na aba Recursos. */
+export type Camada = CamadaDoClima | 'recurso';
+export const CAMADAS_DO_CLIMA: readonly CamadaDoClima[] =
   ['natural', 'altitude', 'temperatura', 'chuva', 'ventos', 'correntes', 'climas', 'biomas', 'furacoes'];
+export const CAMADAS: readonly Camada[] = [...CAMADAS_DO_CLIMA, 'recurso'];
 
 /** Posição de 0 a 1 e cor. */
 type Escala = readonly (readonly [number, string])[];
@@ -32,16 +35,39 @@ export const COR_DO_BIOMA: Record<Bioma, string> = {
   taiga: '#2d5673', tundra: '#a9b7ad', gelo: '#eef4f8',
 };
 
+/** Chance de um mineral ou gema, de 0 a 1: do apagado ao vivo. */
+export const CHANCE = { cores: [
+  [0, '#30343c'], [0.15, '#3d3f5c'], [0.35, '#6b3f86'], [0.55, '#c0477a'], [0.75, '#f08a3c'], [1, '#ffe7a0'],
+] as Escala };
+/** Fertilidade do solo, de 0 a 100. */
+export const FERTILIDADE_NA_TELA = { cores: [
+  [0, '#6e4a2c'], [0.2, '#a9774a'], [0.45, '#d9c27a'], [0.7, '#7fb55a'], [1, '#1f6b34'],
+] as Escala };
+/** Produtividade, de 0 a 3000 g/m²/ano. */
+export const PRODUTIVIDADE_NA_TELA = { cores: [
+  [0, '#efe6cc'], [0.25, '#cfdc8e'], [0.5, '#86bf5d'], [0.75, '#3e8f3c'], [1, '#0e4a22'],
+] as Escala };
+
+/** Linhas da paleta, na ordem em que são montadas. */
+export const LINHA = { temperatura: 0, chuva: 1, climas: 2, biomas: 3, chance: 4, rocha: 5, solo: 6, fertilidade: 7, produtividade: 8 } as const;
+export const LINHAS_DA_PALETA = 9;
 export const LARGURA_DA_PALETA = 256;
 /** Na linha dos biomas, os forçados no God Mode ficam a partir daqui, na ordem de LISTA_DE_BIOMAS. */
 export const INICIO_DOS_FORCADOS = 32;
 const numeros = (cor: string) => [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
 
-/** Quatro linhas de 256 cores: temperatura, chuva, climas e biomas (pelo número do clima). */
+/**
+ * Linhas de 256 cores, na ordem de LINHA: temperatura, chuva, climas e biomas (pelo número do clima), chance, rocha e solo
+ * (pelo número), fertilidade e produtividade.
+ */
 export function montarPaleta(): Uint8Array<ArrayBuffer> {
-  const saida = new Uint8Array(4 * LARGURA_DA_PALETA * 4).fill(255);
+  const saida = new Uint8Array(LINHAS_DA_PALETA * LARGURA_DA_PALETA * 4).fill(255);
   const por = (linha: number, i: number, cor: number[]) => saida.set(cor, 4 * (linha * LARGURA_DA_PALETA + i));
-  [TEMPERATURA.cores, CHUVA_MENSAL.cores].forEach((cores, linha) => {
+  const degrades: [number, Escala][] = [
+    [LINHA.temperatura, TEMPERATURA.cores], [LINHA.chuva, CHUVA_MENSAL.cores], [LINHA.chance, CHANCE.cores],
+    [LINHA.fertilidade, FERTILIDADE_NA_TELA.cores], [LINHA.produtividade, PRODUTIVIDADE_NA_TELA.cores],
+  ];
+  degrades.forEach(([linha, cores]) => {
     for (let i = 0; i < LARGURA_DA_PALETA; i++) {
       const x = i / (LARGURA_DA_PALETA - 1), b = Math.max(1, cores.findIndex(([p]) => p >= x));
       const [p0, c0] = cores[b - 1]!, [p1, c1] = cores[b]!, t = (x - p0) / (p1 - p0), fim = numeros(c1);
@@ -54,6 +80,8 @@ export function montarPaleta(): Uint8Array<ArrayBuffer> {
     por(3, i, numeros(COR_DO_BIOMA[BIOMA_DO_CLIMA[sigla]]));
   });
   LISTA_DE_BIOMAS.forEach((bioma, b) => por(3, INICIO_DOS_FORCADOS + b, numeros(COR_DO_BIOMA[bioma])));
+  COR_DA_ROCHA.forEach((cor, i) => por(LINHA.rocha, i, numeros(cor)));
+  COR_DO_SOLO.forEach((cor, i) => por(LINHA.solo, i, numeros(cor)));
   return saida;
 }
 
@@ -65,4 +93,7 @@ export const COR_DO_SOLO: readonly string[] = [
   '#1f4e79', '#8c8c8c', '#b9c7d3', '#8e2c5c', '#e3c58f', '#c0392b', '#d98c3f',
   '#9c7a3c', '#3b2a1a', '#a9a17a', '#7a8b6f', '#3f9a8f',
 ];
-export const COR_DA_ROCHA: readonly string[] = ['#2c3e50', '#a93226', '#7d3c98', '#784212', '#d4ac0d', '#b2babb'];
+export const COR_DA_ROCHA: readonly string[] = [
+  '#2c3e50', '#8c4a3c', '#9fc3d6', '#5f8fa8', '#3b3b3b', '#a93226', '#e3c9b8', '#8e5aa8',
+  '#b07cc6', '#55606e', '#4f7a3a', '#e3b85d', '#f1ead2', '#7d6b5a', '#f2f2f2',
+];

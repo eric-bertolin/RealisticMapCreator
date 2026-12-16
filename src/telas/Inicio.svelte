@@ -79,10 +79,21 @@
     background: linear-gradient(90deg, rgb(4 6 11 / 85%), rgb(4 6 11 / 25%) 55%, transparent);
   }
   main.lista { justify-content: flex-start; background: rgb(4 6 11 / 78%); overflow-y: auto; }
-  h1 { font-size: clamp(34px, 5vw, 64px); line-height: 1.1; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(34px, 5vw, 64px); line-height: 1.1; letter-spacing: -0.01em; text-shadow: 0 0 28px rgb(76 195 230 / 25%); }
   main > p { margin: 10px 0 0; color: var(--texto-fraco); font-size: 16px; }
   main > p.erro { color: var(--erro); }
-  .menu { display: grid; gap: 10px; width: 240px; margin-top: 34px; }
-  .menu :global(> button) { min-height: 46px; padding: 0 18px; font-size: 16px; text-align: left; }
+  /* Linha fina de destaque entre o título e o menu. */
+  main:not(.lista) > p:first-of-type::after {
+    content: ''; display: block; width: 64px; height: 2px; margin-top: 22px;
+    background: linear-gradient(90deg, var(--destaque), transparent); border-radius: 1px;
+  }
+  .menu { display: grid; gap: 10px; width: 260px; margin-top: 26px; }
+  .menu :global(> button) {
+    min-height: 46px; padding: 0 18px; font-size: 16px; text-align: left;
+    background-color: rgb(14 22 34 / 78%); backdrop-filter: blur(4px); border-left-width: 3px;
+  }
+  .menu :global(> button:hover:not(:disabled)) { border-color: var(--destaque); background-color: rgb(23 38 56 / 88%); box-shadow: 0 0 16px var(--brilho); }
+  .menu :global(> button.principal) { background-color: var(--destaque); border-color: #8fdcf2; }
+  .menu :global(> button.principal:hover) { background-color: #74d4f0; }
   dialog { max-width: 460px; }
 </style>

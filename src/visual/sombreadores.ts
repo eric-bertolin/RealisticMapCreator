@@ -2,7 +2,7 @@
 
 import { GELO } from '../nucleo/constantes';
 import { FACES } from '../nucleo/grade';
-import { INICIO_DOS_FORCADOS } from './paletas';
+import { INICIO_DOS_FORCADOS, LINHAS_DA_PALETA } from './paletas';
 
 /** Número para o GLSL, sempre com ponto decimal. */
 const f = (x: number): string => (Number.isInteger(x) ? x.toFixed(1) : String(x));
@@ -106,8 +106,12 @@ const pintura = /* glsl */ `
     uniform sampler2D paleta;
     uniform int camada;           // na ordem de CAMADAS
     uniform float comVida;
+    // Mapa da aba Recursos: um número por célula, com moldura. Por categoria (rocha, solo) ou contínuo (chance, fertilidade).
+    uniform highp sampler2DArray recurso;
+    uniform float ladoDoRecurso, linhaDoRecurso;
+    uniform bool recursoCategoria, recursoNoMar;
     vec3 daPaleta(float linha, float x) {
-      vec3 c = texture(paleta, vec2((clamp(x, 0.0, 1.0) * 255.0 + 0.5) / 256.0, (linha + 0.5) / 4.0)).rgb;
+      vec3 c = texture(paleta, vec2((clamp(x, 0.0, 1.0) * 255.0 + 0.5) / 256.0, (linha + 0.5) / ${LINHAS_DA_PALETA}.0)).rgb;
       return pow(c, vec3(2.2));
     }
   #endif
@@ -158,6 +162,25 @@ const pintura = /* glsl */ `
   }
   #endif
   #ifdef COM_CLIMA
+  // Número da legenda no mapa de recurso, com as bordas arredondadas como em lerDesenho: pesa as 9 células em volta
+  // e fica com o número de maior peso, sem misturar números.
+  float lerCategoria(int face, vec2 ponto) {
+    vec2 p = ponto * ladoDoRecurso, c = min(floor(p), ladoDoRecurso - 1.0), t = p - c - 0.5;
+    vec3 px = vec3(0.5 * (0.5 - t.x) * (0.5 - t.x), 0.75 - t.x * t.x, 0.5 * (0.5 + t.x) * (0.5 + t.x));
+    vec3 py = vec3(0.5 * (0.5 - t.y) * (0.5 - t.y), 0.75 - t.y * t.y, 0.5 * (0.5 + t.y) * (0.5 + t.y));
+    ivec2 q = ivec2(c);
+    #define CAT(i, j) texelFetch(recurso, ivec3(q + ivec2(i, j), face), 0).r
+    vec3 l0 = vec3(CAT(0, 0), CAT(1, 0), CAT(2, 0)), l1 = vec3(CAT(0, 1), CAT(1, 1), CAT(2, 1)), l2 = vec3(CAT(0, 2), CAT(1, 2), CAT(2, 2));
+    #define PESO_CAT(n) dot(py, vec3(dot(px, vec3(equal(l0, vec3(n)))), dot(px, vec3(equal(l1, vec3(n)))), dot(px, vec3(equal(l2, vec3(n))))))
+    float lado = t.x < 0.0 ? l1.x : l1.z, frente = t.y < 0.0 ? l0.y : l2.y;
+    float canto = t.x < 0.0 ? (t.y < 0.0 ? l0.x : l2.x) : (t.y < 0.0 ? l0.z : l2.z);
+    float numero = l1.y, maior = PESO_CAT(numero);
+    #define TENTAR_CAT(n) if (n != numero) { float s = PESO_CAT(n); if (s > maior) { maior = s; numero = n; } }
+    TENTAR_CAT(lado)
+    TENTAR_CAT(frente)
+    TENTAR_CAT(canto)
+    return floor(numero * 255.0 + 0.5);
+  }
   // Rastro da pincelada, lido com mistura linear entre as 4 células mais perto.
   float lerRastro(int face, vec2 ponto) {
     vec2 b = ponto * celulasDoDesenho + 0.5, i = floor(b), f = b - i;
@@ -225,6 +248,12 @@ const pintura = /* glsl */ `
           float forcado = floor(texelFetch(esteril, ivec3(q, face), 0).a * 255.0 + 0.5);
           if (camada == 7 && forcado < 254.5) clima = ${INICIO_DOS_FORCADOS}.0 + forcado;
           cor = mix(daPaleta(float(camada) - 4.0, clima / 255.0), corDaAgua, agua);
+        } else if (camada == 9) {
+          if (recursoCategoria) {
+            cor = daPaleta(linhaDoRecurso, lerCategoria(face, p) / 255.0);
+          } else cor = daPaleta(linhaDoRecurso, texture(recurso, vec3((p * ladoDoRecurso + 1.0) / (ladoDoRecurso + 2.0), float(face))).r);
+          // No mar, o fundo fica um pouco mais escuro, para a costa aparecer; sem dado no mar, vale a cor da água.
+          cor = recursoNoMar ? cor * mix(0.62, 1.0, terra) : mix(cor, corDaAgua, agua);
         } else {
           vec3 chao = mix(texture(esteril, lugar).rgb, texture(vida, lugar).rgb, comVida);
           cor = chao * chao * CLAREZA;
@@ -239,7 +268,7 @@ const pintura = /* glsl */ `
           if (camada == 8) cor = mix(cor * 0.7, vec3(0.85, 0.10, 0.22), 0.75 * smoothstep(0.02, mes.y > 11.5 ? 0.5 : 0.9, tempo.b) * (1.0 - terra));
         }
         // Nas camadas que cobrem o mar, uma linha escura marca a costa.
-        if (camada == 2 || camada == 3) {
+        if (camada == 2 || camada == 3 || (camada == 9 && recursoNoMar)) {
           cor *= 1.0 - 0.65 * (1.0 - smoothstep(0.6, 1.6, abs(h) / margem)) * (1.0 - smoothstep(50.0, 110.0, abs(h)));
           agua = 0.0;
         }
@@ -302,7 +331,7 @@ export const fragmentoDoGlobo = /* glsl */ `
     vec3 saida = cor * (vec3(0.012, 0.016, 0.028) + 1.9 * luz * vec3(1.0, 0.97, 0.92) * corDaLuz);
     #ifdef COM_CLIMA
       // Camadas com legenda precisam da cor certa: a luz só sugere o relevo.
-      if (camada == 2 || camada == 3 || camada == 6 || camada == 7) saida = cor * (0.45 + 0.6 * luz);
+      if (camada == 2 || camada == 3 || camada == 6 || camada == 7 || camada == 9) saida = cor * (0.45 + 0.6 * luz);
     #endif
 
     if (!luzTotal) {
@@ -358,7 +387,7 @@ export const fragmentoDoMapa = /* glsl */ `
     vec3 leste = vec3(-sin(lon), 0.0, -cos(lon)), norte = cross(d, leste);
     float luz = max(dot(normal, normalize(1.1 * d - 0.7 * leste + 0.7 * norte)), 0.0);
     #if defined(COM_CLIMA) && !defined(DESENHANDO)
-      if (camada == 2 || camada == 3 || camada == 6 || camada == 7) gl_FragColor = vec4(cor * (0.5 + 0.65 * luz), 1.0);
+      if (camada == 2 || camada == 3 || camada == 6 || camada == 7 || camada == 9) gl_FragColor = vec4(cor * (0.5 + 0.65 * luz), 1.0);
       else gl_FragColor = vec4(cor * (0.3 + 2.0 * luz), 1.0);
     #else
       gl_FragColor = vec4(cor * (0.3 + 2.0 * luz), 1.0);
@@ -692,32 +721,56 @@ export const fragmentoDaRegiao = /* glsl */ `
 `;
 
 export const verticeDoAnel = /* glsl */ `
-  varying vec3 vLocal, vMundo;
+  varying vec3 vLocal, vMundo, vNormal;
   void main() {
     vLocal = position;
     vec4 mundo = modelMatrix * vec4(position, 1.0);
     vMundo = mundo.xyz;
+    vNormal = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
 `;
 
-/** Anéis vistos de cima: faixas finas, uma divisão escura e a sombra do planeta. Raios em unidades do desenho. */
+/**
+ * Anéis: um anel interno fraco, um largo e denso, uma divisão, um externo menos denso com uma falha fina, e milhares de anéis
+ * finos que somem quando ficam menores que um pixel. O lado iluminado brilha; o outro só deixa passar luz onde o anel é fino.
+ * A sombra do planeta tem borda suave. Raios em unidades do desenho.
+ */
 export const fragmentoDoAnel = /* glsl */ `
   uniform float interno, externo, gelo, densidade, semente, raioDoPlaneta;
   uniform vec3 estrela, centro, cor;
-  varying vec3 vLocal, vMundo;
+  varying vec3 vLocal, vMundo, vNormal;
+  float sorteio(float x) { return fract(sin(x * 127.1 + semente * 311.7) * 43758.5453); }
+  float ruido(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(sorteio(i), sorteio(i + 1.0), f); }
+  /** Falha de largura l em volta de c, alargada até um pixel para não piscar. */
+  float falha(float u, float c, float l, float pixel) { float w = max(l, pixel); return 1.0 - (l / w) * smoothstep(w, 0.6 * w, abs(u - c)); }
   void main() {
-    float u = (length(vLocal.xy) - interno) / (externo - interno);
-    float a = 0.5 + 0.5 * sin(u * 71.0 + semente) * sin(u * 23.0 + 1.7 * semente);
-    a = mix(0.35, 1.0, a) * mix(0.55, 1.0, smoothstep(0.0, 0.5, u));
-    float divisao = 0.58 + 0.12 * fract(semente * 0.37);
-    a *= 1.0 - 0.9 * smoothstep(0.025, 0.0, abs(u - divisao));
-    a *= smoothstep(0.0, 0.03, u) * smoothstep(1.0, 0.97, u) * densidade;
-    vec3 c = mix(vec3(0.5, 0.42, 0.36), vec3(0.88, 0.84, 0.76), gelo) * (0.85 + 0.3 * fract(sin(floor(u * 140.0) + semente) * 437.58));
-    vec3 l = normalize(estrela - vMundo), ate = centro - vMundo;
-    float ao = dot(ate, l), perto = dot(ate, ate) - ao * ao;
-    float sombra = ao > 0.0 && perto < raioDoPlaneta * raioDoPlaneta ? 0.12 : 1.0;
-    gl_FragColor = vec4(c * sombra * mix(vec3(1.0), cor, 0.4), a);
+    float u = (length(vLocal.xy) - interno) / (externo - interno), pixel = fwidth(u);
+    // Anéis finos em cinco escalas; cada escala vira a média dela quando fica menor que um pixel.
+    float fino = 0.0, peso = 0.0;
+    for (int k = 0; k < 5; k++) {
+      float f = 14.0 * pow(2.4, float(k)), w = pow(0.65, float(k)), nitido = 1.0 - smoothstep(0.25, 0.9, f * pixel);
+      fino += w * mix(0.5, ruido(u * f + 17.0 * float(k)), nitido);
+      peso += w;
+    }
+    fino /= peso;
+    float divisao = 0.56 + 0.12 * fract(semente * 0.37), externoDaFalha = divisao + (0.7 + 0.1 * fract(semente * 0.61)) * (1.0 - divisao);
+    float a = smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.988, u);
+    a *= mix(0.22, 1.0, smoothstep(0.1, 0.24, u));            // anel interno, quase transparente
+    a *= u < divisao ? mix(0.85, 1.0, smoothstep(0.24, 0.45, u)) : 0.72; // o externo é menos denso
+    a *= falha(u, divisao, 0.035, pixel) * falha(u, externoDaFalha, 0.006, pixel);
+    a *= mix(0.45, 1.0, fino) * densidade;
+    if (a < 0.004) discard;
+    vec3 base = mix(vec3(0.52, 0.43, 0.35), vec3(0.9, 0.86, 0.78), gelo);
+    vec3 c = mix(base * vec3(0.72, 0.66, 0.6), base, smoothstep(0.05, 0.4, u)) * (0.86 + 0.28 * ruido(u * 37.0 + 5.0));
+    c = mix(c, c * cor * 1.6, 0.25);
+    // Luz: o lado virado para a estrela reflete; o outro só deixa passar luz pelas partes finas.
+    vec3 n = normalize(vNormal), l = normalize(estrela - vMundo), v = normalize(cameraPosition - vMundo);
+    float alto = abs(dot(n, l)), luz = dot(n, l) * dot(n, v) > 0.0 ? 0.3 + 0.7 * sqrt(alto) : 0.18 + 0.9 * (1.0 - a) * alto;
+    vec3 ate = centro - vMundo;
+    float ao = dot(ate, l), perto = sqrt(max(0.0, dot(ate, ate) - ao * ao));
+    float sombra = ao > 0.0 ? mix(0.06, 1.0, smoothstep(0.96 * raioDoPlaneta, 1.04 * raioDoPlaneta, perto)) : 1.0;
+    gl_FragColor = vec4(c * luz * sombra, a);
     #include <colorspace_fragment>
   }
 `;

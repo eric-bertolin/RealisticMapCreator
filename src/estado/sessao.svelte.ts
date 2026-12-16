@@ -32,6 +32,7 @@ import { buscarTabelas } from '../processos/radiacao';
 import type { ClimaParaTela, MomentoSalvo, RelevoParaTela } from '../processos/tarefas';
 import type { ResultadoDosCampos } from '../nucleo/campos';
 import type { FotoParaExportar, ImagemPronta, PedidoDeExportacao } from '../nucleo/exportacao';
+import type { PedidoDeRecursos, RecursosParaTela } from '../nucleo/mapaDeRecursos';
 import type { Baixado } from './biblioteca.svelte';
 import { fichaDoPlaneta } from './exportar';
 import { textos } from '../textos';
@@ -168,6 +169,11 @@ export class Sessao {
   /** Clima antes das cores, do último planeta completo, para refazer só os biomas forçados. */
   #bruto: { escolhas: Escolhas; clima: ClimaBruto } | null = null;
   exportando = $state<number | null>(null);
+  /** Recursos do clima `#recursosDe`, para a aba Recursos. */
+  recursos = $state.raw<RecursosParaTela | null>(null);
+  /** De 0 a 1 enquanto os recursos são calculados. */
+  calculandoRecursos = $state<number | null>(null);
+  #recursosDe: unknown = null;
   /** O último resultado completo de cada planeta, para o save saber se ele ainda vale. */
   #gerados = new Map<string, Gerado & { escolhas: Escolhas }>();
   /** Planetas que o usuário já gerou: são refeitos sozinhos ao abrir ou mudar de momento. */
@@ -1121,17 +1127,11 @@ export class Sessao {
         mundo: this.mundo, clima: clima.resumo, agua: e.agua * this.hoje.restante, terra: 1 - parteDeMar(e.continentes, GRADE_MEDIA),
         vida: this.vida, humanos: this.humanos, mares: this.mares, nomeDaGalaxia: this.galaxia?.nome ?? '',
       });
+      const base = this.#pedidoDeRecursos()!;
       const bytes = await this.#equipe.principal.executar('exportar', {
-        geral, textos: { descricoes: textos.exportacao.descricoes, leiaMe: textos.exportacao.leiaMe(e.nome) },
-        largura, raio: this.mundo.raio, gravidade: this.mundo.gravidade, vida: this.vida.nivel !== 'grave',
-        fino: { n: relevo.n, superficie: relevo.superficie, drenagem: relevo.drenagem, climaComMoldura: clima.vida, esteril: clima.esteril },
-        clima: { temperatura: clima.temperatura, chuva: clima.chuva, vento: clima.vento, corrente: clima.corrente },
-        mensal: clima.mensal,
-        crosta: {
-          n: campos.campos.n, costa: campos.campos.costa, limite: campos.campos.limite, sobe: campos.campos.sobe, colide: campos.campos.colide, largo: campos.campos.largo,
-          abre: campos.campos.abre, historia: campos.campos.historia ?? null, marcos: campos.marcos, idade: campos.idade,
-          continentes: e.continentes, placas: e.crostaUnica ? null : e.placas,
-        },
+        ...base, geral, textos: { descricoes: textos.exportacao.descricoes, leiaMe: textos.exportacao.leiaMe(e.nome) },
+        largura, clima: { temperatura: clima.temperatura, chuva: clima.chuva, vento: clima.vento, corrente: clima.corrente },
+        mensal: clima.mensal, crosta: { ...base.crosta, placas: e.crostaUnica ? null : e.placas },
         momentoMa: e.momento, historia, imagens, cores,
       }, { aoProgredir: (v) => { this.exportando = v; }, transferir: imagens.map((i) => i.rgba.buffer as ArrayBuffer) });
       return { nome: textos.exportacao.arquivo(e.nome || textos.exportacao.semNome, e.momento), bytes };
@@ -1141,6 +1141,46 @@ export class Sessao {
     } finally {
       this.exportando = null;
     }
+  }
+
+  /** O que o cálculo dos recursos precisa, do planeta aberto, ou nulo se o clima não está pronto. */
+  #pedidoDeRecursos(): PedidoDeRecursos | null {
+    const clima = this.climaAtual, relevo = this.relevo, campos = this.#campos, e = this.escolhas;
+    if (this.tipo !== 'rochoso' || !clima || !relevo || !campos || !e.continentes) return null;
+    return {
+      raio: this.mundo.raio, gravidade: this.mundo.gravidade, vida: this.vida.nivel !== 'grave',
+      fino: { n: relevo.n, superficie: relevo.superficie, drenagem: relevo.drenagem, climaComMoldura: clima.vida, esteril: clima.esteril },
+      clima: { temperatura: clima.temperatura, chuva: clima.chuva },
+      crosta: {
+        n: campos.campos.n, costa: campos.campos.costa, limite: campos.campos.limite, sobe: campos.campos.sobe, colide: campos.campos.colide, largo: campos.campos.largo,
+        abre: campos.campos.abre, historia: campos.campos.historia ?? null, marcos: campos.marcos, idade: campos.idade, continentes: e.continentes,
+      },
+    };
+  }
+
+  /** Os recursos estão calculados para o clima que está na tela. */
+  get recursosAtuais(): RecursosParaTela | null {
+    return this.recursos && this.#recursosDe === this.climaAtual && this.#vidaDosRecursos === (this.vida.nivel !== 'grave') ? this.recursos : null;
+  }
+  #vidaDosRecursos = false;
+
+  /** Calcula solo, rocha, minerais e gemas do planeta aberto, fora da tela principal. Não faz nada se já estão prontos. */
+  async calcularRecursos(): Promise<void> {
+    const pedido = this.#pedidoDeRecursos(), clima = this.climaAtual;
+    if (!pedido || this.recursosAtuais || this.calculandoRecursos !== null) return;
+    this.calculandoRecursos = 0;
+    try {
+      const r = await this.#equipe.principal.executar('recursos', pedido, { aoProgredir: (v) => { this.calculandoRecursos = v; } });
+      this.#recursosDe = clima;
+      this.#vidaDosRecursos = pedido.vida;
+      this.recursos = r;
+    } catch (erro) {
+      if (!foiCancelado(erro)) this.erro = textos.recursos.erro;
+    } finally {
+      this.calculandoRecursos = null;
+    }
+    // O clima pode ter mudado durante o cálculo.
+    if (this.climaAtual && this.climaAtual !== clima) void this.calcularRecursos();
   }
 
   encerrar(): void {

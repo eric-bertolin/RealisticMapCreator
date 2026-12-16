@@ -604,10 +604,20 @@ export const SOLO = {
   },
 } as const;
 
-/** Rocha da crosta e chance de minérios, de 0 a 1, pela história das placas. Seção 10 da nota da etapa 2. */
+/**
+ * Rocha, minerais e gemas, com chance de 0 a 1, pela história das placas e pelo clima. Seções 10 e 11 da nota da etapa 2.
+ * As regras dizem onde cada coisa se forma (fontes na nota); os pesos de cada chance são escolha.
+ */
 export const MINERIOS = {
   /** Escolha: força mínima, de 0 a 1, para a rocha ser do arco de vulcões ou da cordilheira de choque. */
   vulcanica: 0.3, metamorfica: 0.3,
+  /**
+   * Escolha: grau do metamorfismo pela força do choque. O meio da cordilheira, mais fundo e quente, tem gnaisse; para fora,
+   * xisto e ardósia, na ordem da série de Barrow (ardósia → xisto → gnaisse com a profundidade; Open Textbook BC, Physical Geology, 7.3).
+   */
+  xisto: 0.5, gnaisse: 0.75,
+  /** Escolha: ofiolito (peridotito e serpentinito) na sutura, até esta distância do limite, em km, com esta força. Ofiolitos marcam suturas de colisão (Dilek e Furnes, 2014). */
+  suturaKm: 90, sutura: 0.55,
   /**
    * Escolha: o escudo antigo (cráton) fica no meio do continente, a esta distância de limites de placas e da costa, em km.
    * Diamantes vêm de crostas assim, com mais de 2,5 bilhões de anos (regra de Clifford).
@@ -615,8 +625,42 @@ export const MINERIOS = {
   escudoLimite: 900, escudoCosta: 350,
   /** Escolha: bacias e plataformas, onde se acumula sedimento, entre estas altitudes, em m, e até esta distância da costa, em km. */
   baciaBaixa: -250, baciaAlta: 350, baciaCosta: 500,
-  /** Escolha: chuva dividida pela evaporação possível abaixo da qual a água rasa evapora e deixa sal, e acima da qual há pântanos que viram carvão. */
-  secaDoSal: 0.5, umidadeDoCarvao: 1.1,
+  /**
+   * Escolha: chuva dividida pela evaporação possível abaixo da qual a água rasa evapora e deixa sal (e gipsita), abaixo da qual
+   * chega ao potássio, o último a precipitar (Warren, 2010), e acima da qual há pântanos que viram carvão. Abaixo de `deserto`, areia (arenito).
+   */
+  secaDoSal: 0.5, secaDoPotassio: 0.25, umidadeDoCarvao: 1.1, deserto: 0.2,
+  /**
+   * Calcário de mar raso: as plataformas tropicais ficam onde a água do inverno passa de 18 a 20 °C (Michel et al., 2019).
+   * Escolha: 22 °C de média do ano, que dá cerca de 20 °C no inverno. Sem vida, quase não há calcário.
+   */
+  marQuente: 22,
+  /**
+   * Fundo do mar: a vasa calcária fica acima da profundidade de compensação do carbonato, que varia de 3,5 a 5 km; abaixo, argila vermelha,
+   * e vasa silicosa onde há muita vida no mar, como perto dos polos. Escolha: 4500 m e acima de 55° de latitude. O basalto aparece nu
+   * perto da dorsal (força acima de `dorsalNua`) e no fundo com menos de `fundoNovo` milhões de anos.
+   */
+  ccd: 4500, latitudeSilicosa: 55, dorsalNua: 0.5, fundoNovo: 5,
+  /**
+   * Bauxita (alumínio) e níquel de laterita: clima quente e úmido, por milhões de anos, sem muita erosão (laterita: Bárdossy e Aleva, 1990;
+   * no Darling Range, na Austrália, a bauxita some abaixo de cerca de 600 mm de chuva, com uns 16 °C de média). Escolha: a chance sobe
+   * de 16 a 24 °C de média e de 600 a 1400 mm de chuva, e cai acima de 1500 m de altitude, onde a erosão é maior.
+   */
+  tropicalDe: 16, tropicalAte: 24, chuvaTropicalDe: 600, chuvaTropicalAte: 1400, bauxitaAltura: 1500,
+  /**
+   * Nódulos de manganês: planícies abissais de 3500 a 6000 m, onde quase não chega sedimento; cobrem cerca de 38 milhões de km²,
+   * uns 7% da Terra (USGS; Petersen et al., 2016). Escolha: fundo com mais de 30 milhões de anos, a mais de 1200 km da costa,
+   * para a área ficar perto dessa parte.
+   */
+  nodulosDe: 3500, nodulosAte: 6000, nodulosIdade: 30, nodulosCosta: 1200,
+  /** Escolha: areias de minerais pesados (titânio, zircão, monazita) nas praias, até esta distância da costa, em km (USGS SIR 2010-5070-L). */
+  praia: 60,
+  /** Escolha: argilas de terras raras se formam onde o granito apodrece em clima úmido (sul da China; Van Gosen et al., 2017), acima desta média, em °C. */
+  argilaIonica: 15,
+  /** Fosfato de mar raso: quase todo entre as latitudes de 40° (modelo descritivo do USGS, boletim 1693). */
+  fosfatoLatitude: 40,
+  /** Escolha: âmbar em deltas e costas úmidas com florestas (âmbar do Báltico em sedimentos de delta), até esta distância da costa, em km, e acima desta umidade. */
+  costaDoAmbar: 300, umidadeDoAmbar: 0.8,
   /** Escolha: chance máxima de cada minério, para ninguém ter certeza só pelo mapa. */
   maxima: 0.9,
 } as const;
