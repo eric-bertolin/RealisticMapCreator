@@ -81,6 +81,9 @@
   <button type="button" disabled={!e.continentes || e.momento > 0}
     onclick={() => sessao.aplicar(textos.acoes.limparContinentes, { continentes: null })}>{t.limpar}</button>
 </div>
+<button type="button" class="larga" disabled={!e.continentes || sessao.sorteando}
+  onclick={() => sessao.ajeitarCostas()}>{t.costas}</button>
+<p class="ajuda">{t.costasAjuda}</p>
 
 <label for="agua">{t.agua} <output>{t.oceanos(agua)}</output></label>
 <input id="agua" type="range" min={Math.log10(AGUA.minima)} max={Math.log10(AGUA.maxima)} step="0.01"

@@ -16,7 +16,7 @@ Nada é gerado sem você pedir, e nenhuma escolha é proibida: quando algo não 
 |---|---|---|---|
 | Galáxia e sistema | gira a vista | aproxima e afasta | escolhe um sistema ou um planeta |
 | Globo | gira o planeta (com uma ferramenta de desenho, arraste fora do planeta ou com o botão direito) | aproxima | mostra os dados do lugar clicado |
-| Mapa plano | move o mapa | aproxima | mostra os dados do lugar clicado |
+| Mapa plano | move o mapa (com uma ferramenta de desenho, use o botão direito) | aproxima | mostra os dados do lugar clicado |
 
 A barra do alto tem sempre a mesma ordem: para onde ir (**Ver galáxia**, **Ver sistema**, **Tela inicial**), **Desfazer** e **Refazer**, como ver (**Girar globo**, **Ver mapa plano**) e **Ajustes**.
 
@@ -54,13 +54,15 @@ O painel do planeta tem etapas, feitas em ordem. A marca ✓ mostra as etapas pr
 1. **Planeta:** escolha o tipo (**Rochoso**, **Gasoso** ou **Anão**), a massa, o núcleo de ferro, a órbita, o giro e o ar. Marque **Só earthlike** para ficar dentro do que permite água líquida e vida, ou use **Usar a Terra** ou **Sortear planeta**. O quadro de baixo, à esquerda, mostra se o planeta é earthlike e se pessoas viveriam nele. Clique em **Criar planeta**.
    - Gasosos e anões param aqui: mostram dados e aparência. Satélites (**Adicionar satélite**) e anéis (**Adicionar anéis**) ficam no fim desta etapa.
 2. **Placas:** desenhe os limites com **Desenhar**, ou use **Sortear placas**. Com **Movimento**, escolha a direção e a velocidade de cada placa; **Juntar** une duas vizinhas. Quem prefere um planeta sem placas escolhe **Crosta única**.
-3. **Continentes:** pinte com **Terra** e **Mar**, ou use **Sortear terras**. O desenho sempre vale; se a água do planeta não combinar com ele, o programa avisa e oferece **Ajustar a água ao desenho**.
+3. **Continentes:** pinte com **Terra** e **Mar**, ou use **Sortear terras**. **Ajeitar as costas** deixa as bordas irregulares como costas reais, com baías, cabos e ilhas, sem mudar o formato nem a área de terra (cada clique sorteia um jeito; **Desfazer** volta). O desenho sempre vale; se a água do planeta não combinar com ele, o programa avisa e oferece **Ajustar a água ao desenho**.
 4. **Relevo:** clique em **Gerar planeta**. O programa calcula montanhas, fossas, rios, lagos e o clima (até uns 15 segundos). Em **Visualização**, dá para exagerar o relevo e mostrar os limites e o movimento das placas.
 5. **Clima:** escolha a camada: **Natural**, **Altitude**, **Temperatura**, **Chuva**, **Ventos**, **Correntes**, **Climas** (Köppen-Geiger), **Biomas** ou **Furacões**. Clique no planeta para ver o clima do lugar, com o gráfico do ano. **Vegetação que o clima permite** alterna entre o planeta com vegetação e o planeta estéril.
 6. **Recursos:** quatro telas no globo: **Minerais** (27), **Rochas** (15), **Gemas** (14) e **Fertilidade** (fertilidade, produtividade e solo). Escolha um mineral ou uma gema para ver onde há chance de achá-lo. São chances, não certezas: mostram onde a geologia favorece cada recurso.
 7. **Tempo:** escolha quanto avançar e clique em **Avançar no tempo**. As placas andam, os continentes se juntam e se separam, e a estrela e o ar envelhecem. Dá para voltar a qualquer momento já calculado com o controle **Momento**.
 
-**Ver mapa plano** mostra o mesmo planeta em latitude e longitude, com os mesmos dados.
+**Ver mapa plano** mostra o mesmo planeta em latitude e longitude, com os mesmos dados. Também dá para desenhar as placas e os continentes no mapa plano; só a prévia da etapa Planeta fica no globo.
+
+A **barra de escala**, no canto de baixo à esquerda, mostra quanto vale um trecho da tela no planeta aberto e muda com o zoom. No globo, ela vale no centro, porque perto das bordas o globo encolhe as distâncias. No mapa plano, ela mede de leste a oeste na latitude do centro da tela, porque o mapa estica as terras longe do equador; de norte a sul, a escala é a mesma em todo o mapa. Longe do equador, a barra diz em que latitude a medida vale.
 
 ### Mudar o passado
 

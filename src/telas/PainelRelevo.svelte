@@ -6,7 +6,7 @@
   import type { Globo } from '../visual/globo';
   import Dado from './Dado.svelte';
 
-  let { sessao, globo, quadros, emMapa, verClima }: { sessao: Sessao; globo: Globo; quadros: number | null; emMapa: boolean; verClima: () => void } = $props();
+  let { sessao, globo, quadros, verClima }: { sessao: Sessao; globo: Globo; quadros: number | null; verClima: () => void } = $props();
   const t = textos.relevo, m = textos.medidas;
 
   let exagero = $state(12);
@@ -76,7 +76,7 @@
 <label class="marca"><input type="checkbox" bind:checked={iluminar} />{t.iluminar}</label>
 {#if comPlacas}
   <label class="marca"><input type="checkbox" bind:checked={mostrarPlacas} />{t.mostrarPlacas}</label>
-  {#if !emMapa}<label class="marca"><input type="checkbox" bind:checked={setas} />{t.setas}</label>{/if}
+  <label class="marca"><input type="checkbox" bind:checked={setas} />{t.setas}</label>
 {/if}
 
 {#if resumo}

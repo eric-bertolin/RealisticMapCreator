@@ -13,7 +13,7 @@ import { exportarPlaneta, type PedidoDeExportacao } from '../nucleo/exportacao';
 import { calcularRecursos, paraTela, type PedidoDeRecursos, type RecursosParaTela } from '../nucleo/mapaDeRecursos';
 import { envelhecer } from '../nucleo/envelhecer';
 import { simularGravidade, type PedidoDeGravidade } from '../nucleo/gravidade';
-import { parteDeMar, sortearContinentes, type Continentes } from '../nucleo/continentes';
+import { ajeitarCostas, parteDeMar, sortearContinentes, type Continentes } from '../nucleo/continentes';
 import { TECTONICA } from '../nucleo/constantes';
 import { GRADE_MEDIA, comMoldura, tabelas, totalDeCelulas } from '../nucleo/grade';
 import { sortearPlacas, type Giro, type Placas } from '../nucleo/placas';
@@ -138,6 +138,10 @@ export const tarefas = {
 
   *continentes(o: { semente: string; mar: number; placas: Placas | null; n: number }) {
     return sortearContinentes(o.semente, o.mar, o.placas, o.n);
+  },
+
+  *costas(o: { continentes: Continentes; n: number; semente: string; raio: number }): Tarefa<Continentes> {
+    return ajeitarCostas(o.continentes, o.n, o.semente, o.raio);
   },
 
   *campos({ momento, ...o }: Desenho & { momento?: MomentoSalvo | null }) {

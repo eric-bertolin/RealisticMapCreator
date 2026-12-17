@@ -456,6 +456,33 @@ export const verticeDaFita = /* glsl */ `
   }
 `;
 
+/**
+ * Setas do movimento das placas. No globo, ficam deitadas sobre a superfície; no mapa plano, vão para a
+ * longitude e a latitude do centro delas, com o mesmo rumo em relação ao leste e ao norte.
+ */
+export const verticeDaSeta = /* glsl */ `
+  ${vistaDoMapa}
+  uniform bool plano;
+  void main() {
+    if (!plano) { gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); return; }
+    vec3 c = normalize(instanceMatrix[3].xyz);
+    float lon = atan(-c.z, c.x), lat = asin(clamp(c.y, -1.0, 1.0));
+    vec3 leste = vec3(-sin(lon), 0.0, -cos(lon)), norte = cross(c, leste);
+    vec3 desvio = mat3(instanceMatrix) * position;
+    vec2 aqui = vec2(mod(lon - vista.x + 3.1415927, 6.2831853) - 3.1415927, lat - vista.y) + vec2(dot(desvio, leste), dot(desvio, norte));
+    gl_Position = vec4(aqui * vista.zw + vec2(desvioDaTela, 0.0), -0.5, 1.0);
+  }
+`;
+
+export const fragmentoDaSeta = /* glsl */ `
+  uniform vec3 cor;
+  uniform float opacidade;
+  void main() {
+    gl_FragColor = vec4(cor, opacidade);
+    #include <colorspace_fragment>
+  }
+`;
+
 export const fragmentoDaFita = /* glsl */ `
   uniform vec3 cor, outraCor, sol;
   uniform bool luzTotal, plano;

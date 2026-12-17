@@ -15,6 +15,8 @@
   import { COR_DA_ROCHA, COR_DO_SOLO, type Camada } from '../visual/paletas';
   import { entregar } from './arquivo';
   import Ajustes from './Ajustes.svelte';
+  import BarraDeEscala from './BarraDeEscala.svelte';
+  import { RAIO_DA_TERRA_KM } from '../nucleo/constantes';
   import CriarGalaxia from './CriarGalaxia.svelte';
   import Galaxia from './Galaxia.svelte';
   import Inicio from './Inicio.svelte';
@@ -48,6 +50,7 @@
   let girando = $state(false);
   let emMapa = $state(false);
   let quadros = $state<number | null>(null);
+  let escala = $state<{ radianosPorPixel: number; latitude: number | null } | null>(null);
   const banco = new Banco(), sessao = new Sessao(banco), biblioteca = new Biblioteca(banco);
   const margem = $derived(larguraDaJanela > 720 ? 356 : 0);
   const noSistema = $derived(lugar === 'estrela' || lugar === 'sistema' || lugar === 'planeta');
@@ -70,11 +73,14 @@
   const emDesenho = $derived(etapa === 'placas' || etapa === 'continentes');
   /** O relevo só substitui o desenho na própria etapa, e quando é deste desenho. */
   const desenhando = $derived(emDesenho || sessao.visto !== null || !sessao.relevo || (!sessao.relevoAtual && !sessao.retocando));
+  /** O mapa plano vale para o relevo e para o desenho, mas não para a prévia da etapa Planeta. */
+  const mapaNaTela = $derived(emMapa && rochoso && etapa !== 'planeta');
 
   onMount(() => {
     try {
       globo = new Globo(tela);
       globo.aoMedir = (q) => (quadros = Math.round(q));
+      globo.aoMudarEscala = (radianosPorPixel, latitude) => (escala = { radianosPorPixel, latitude });
     } catch {
       semVideo = true;
     }
@@ -205,6 +211,9 @@
 <svelte:window bind:innerWidth={larguraDaJanela} onkeydown={teclado} />
 
 <canvas bind:this={tela} aria-label={t.nome} class:desenho={emDesenho && lugar === 'planeta'} class:escondida={lugar !== 'planeta' && lugar !== 'estrela'}></canvas>
+{#if lugar === 'planeta' && escala}
+  <BarraDeEscala kmPorRadiano={sessao.mundo.raio * RAIO_DA_TERRA_KM} {...escala} />
+{/if}
 {#if semVideo}<!-- O aviso fica no painel, abaixo. -->
 {:else if lugar === 'inicio'}
   <Inicio {biblioteca} erro={sessao.erro} novo={() => irPara('nova')} abrir={abrirGalaxia} aoSemVideo={() => (semVideo = true)} />
@@ -239,10 +248,10 @@
     {/if}
     {#if lugar === 'planeta'}
       <span class="grupo">
-        {#if desenhando || !emMapa || !rochoso}
+        {#if !mapaNaTela}
           <button type="button" onclick={() => (girando = !girando)}>{girando ? t.pausarGlobo : t.girarGlobo}</button>
         {/if}
-        {#if !desenhando && rochoso}
+        {#if rochoso && etapa !== 'planeta'}
           <button type="button" onclick={() => (emMapa = !emMapa)}>{emMapa ? t.verGlobo : t.verMapa}</button>
         {/if}
       </span>
@@ -295,13 +304,13 @@
     {#if etapa === 'planeta'}<PainelPlaneta {sessao} {criarInstavel} {criarSatelite} abrir={(id) => void abrirPlaneta(id)} seguir={() => escolherEtapa('placas')} />
     {:else if etapa === 'placas'}<PainelPlacas {sessao} {globo} />
     {:else if etapa === 'continentes'}<PainelContinentes {sessao} {globo} />
-    {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} {emMapa} verClima={() => escolherEtapa('clima')} />
+    {:else if etapa === 'relevo'}<PainelRelevo {sessao} {globo} {quadros} verClima={() => escolherEtapa('clima')} />
     {:else if etapa === 'clima'}<PainelClima {sessao} {globo} />
     {:else if etapa === 'recursos'}<PainelRecursos {sessao} {globo} />
     {:else if etapa === 'editar'}<PainelEditar {sessao} {globo} />
     {:else}<PainelTempo {sessao} {globo} />{/if}
     {#if sessao.erro}<p class="erro" role="alert">{sessao.erro}</p>{/if}
-    <p class="ajuda rodape">{emDesenho ? t.comoGirar : t.comoVer}</p>
+    <p class="ajuda rodape">{emDesenho ? (mapaNaTela ? t.comoMover : t.comoGirar) : t.comoVer}</p>
   {/if}
 </aside>
 {/if}

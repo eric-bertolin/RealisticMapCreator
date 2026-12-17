@@ -12,6 +12,7 @@ import { criarCeu } from './ceu';
 import { Fitas } from './fitas';
 import { tracarLinhas } from './linhas';
 import { CAMADAS, LARGURA_DA_PALETA, LINHAS_DA_PALETA, montarPaleta, type Camada } from './paletas';
+import { radianosPorPixelNoGlobo } from './escala';
 import { Setas } from './setas';
 import { detalhe, nitidez } from './qualidade';
 import type { Aneis } from '../nucleo/astros';
@@ -84,6 +85,12 @@ export class Globo {
   girando = true;
   /** Recebe os quadros por segundo, uma vez por segundo. */
   aoMedir: ((quadros: number) => void) | undefined;
+  /**
+   * Ângulo do planeta que cabe em um pixel no centro da vista, para a barra de escala.
+   * No mapa plano vem com a latitude do centro, porque lá a escala leste-oeste muda com ela.
+   */
+  aoMudarEscala: ((radianosPorPixel: number, latitude: number | null) => void) | undefined;
+  #escalaAvisada = '';
   /** Quando definido, arrastar sobre o planeta desenha em vez de girar. */
   aoTocar: Toque | undefined;
   /** Recebe o ponto clicado, quando não há desenho em andamento. */
@@ -101,7 +108,7 @@ export class Globo {
   #ventos: Fitas;
   #correntes: Fitas;
   #traco: Fitas;
-  #setas = new Setas();
+  #setas: Setas;
 
   #luz = {
     relevo: { value: 0 }, sol: { value: SOL.clone() }, luzTotal: { value: true }, queda: { value: CLIMA.quedaPorKm / 1000 },
@@ -223,6 +230,7 @@ export class Globo {
     this.#traco = fitas([0.75, 0.08, 0.03]);
     this.#ventos = fitas([0.95, 0.97, 1], undefined, 0.8);
     this.#correntes = fitas([0.95, 0.22, 0.08], [0.1, 0.5, 1], 0.9); // quente e fria
+    this.#setas = new Setas(this.#vista);
     this.#planeta.add(halo, this.#traco.malha, this.#setas.malha);
     this.#corpo = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), this.#materialDoAstro());
     this.#corpo.visible = false;
@@ -413,7 +421,7 @@ export class Globo {
   }
   set comPlacas(sim: boolean) { this.#comPlacas = sim; this.#atualizarModo(); }
   set comSetas(sim: boolean) { this.#setas.malha.visible = sim; this.#mudou = true; }
-  /** Mapa plano no lugar do globo. O desenho é sempre feito no globo. */
+  /** Mapa plano no lugar do globo, no relevo e no desenho das placas e dos continentes (não na prévia). */
   set emMapa(sim: boolean) { this.#emMapa = sim; this.#atualizarModo(); }
   set camada(nome: Camada) {
     this.#camada = nome;
@@ -615,7 +623,7 @@ export class Globo {
     // O gasoso ou anão aparece no lugar das faces; anéis e satélites ficam fora do desenho e do mapa plano.
     this.#corpo.visible = corpo;
     for (const face of this.#planeta.children.slice(0, 6)) face.visible = !corpo;
-    this.#arredores.visible = !this.#emMapa && (this.#qual === 'previa' || this.#qual === 'relevo' || this.#qual === 'corpo');
+    this.#arredores.visible = !(this.#emMapa && this.#qual === 'relevo') && (this.#qual === 'previa' || this.#qual === 'relevo' || this.#qual === 'corpo');
     this.#planeta.children[6]!.visible = !corpo; // o halo do ar
     for (const material of [...this.#faces, this.#mapa]) {
       const defines: Record<string, string> = {};
@@ -628,7 +636,7 @@ export class Globo {
     }
     this.#luz.relevo.value = desenhando ? 0 : this.#exagero / (RAIO_DA_TERRA_M * this.#raioDoPlaneta);
     this.#luz.luzTotal.value = !previa && (desenhando || this.#iluminarTudo);
-    const plano = (this.#vista.plano.value = this.#emMapa && !desenhando), clima = this.#clima && !desenhando ? this.#camada : null;
+    const plano = (this.#vista.plano.value = this.#emMapa && (this.#qual === 'relevo' || this.#qual === 'desenho')), clima = this.#clima && !desenhando ? this.#camada : null;
     this.#controles.enabled = !plano;
     const mostrar = (fitas: Fitas, sim: boolean) => {
       (plano ? this.#cenaPlana : this.#planeta).add(fitas.malha);
@@ -636,6 +644,7 @@ export class Globo {
     };
     mostrar(this.#rios, !desenhando && !this.#mundo.seco.value && !(clima && SEM_RIOS.includes(clima)));
     this.#rios.congela = clima !== null && clima !== 'altitude';
+    for (const malha of [this.#traco.malha, this.#setas.malha]) (plano ? this.#cenaPlana : this.#planeta).add(malha);
     mostrar(this.#ventos, clima === 'ventos');
     mostrar(this.#correntes, clima === 'correntes');
     this.#setas.cor = desenhando ? COR_DA_SETA.desenho : COR_DA_SETA.relevo;
@@ -769,6 +778,16 @@ export class Globo {
     this.#rios.escala = plano ? THREE.MathUtils.clamp(this.#pixelsPorRadiano / 900, 0.3, 2)
       : THREE.MathUtils.clamp(1.7 / (this.#camera.position.length() - 1), 0.3, 2);
     this.#desenho.render(this.#qual === 'estrela' ? this.#cenaDaEstrela : plano ? this.#cenaPlana : this.#cena, this.#camera);
+    if (this.#qual !== 'estrela') this.#avisarEscala(plano);
+  }
+
+  #avisarEscala(plano: boolean): void {
+    const radianos = plano ? 1 / this.#pixelsPorRadiano
+      : radianosPorPixelNoGlobo(this.#camera.position.length(), this.#camera.fov, this.#tamanhoDaTela.value.y);
+    const latitude = plano ? this.#centro.lat : null, chave = `${radianos}|${latitude}`;
+    if (chave === this.#escalaAvisada) return;
+    this.#escalaAvisada = chave;
+    this.aoMudarEscala?.(radianos, latitude);
   }
 
   #medir(agora: number): void {

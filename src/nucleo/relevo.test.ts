@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { montarMundo, sortearDesenho } from './apoioDeTeste';
 import { calcularCampos, type Desenho } from './campos';
 import { MAR } from './constantes';
-import { aguaParaMar, faixaDeMar, parteDeMar, pintar, sortearContinentes } from './continentes';
+import { aguaParaMar, ajeitarCostas, faixaDeMar, parteDeMar, pintar, sortearContinentes } from './continentes';
 import { comMoldura, criarAmostra, direcoes, ler, localizar, tabelas, totalDeCelulas } from './grade';
 import { resumir } from './resumo';
 import { trechosDeRio } from './rios';
@@ -192,6 +192,25 @@ describe('continentes e água', () => {
   it('o sorteio deixa a parte de mar pedida', () => {
     for (const mar of [0.1, 0.5, 0.9])
       expect(parteDeMar(sortearContinentes('x', mar, null, N), N)).toBeCloseTo(mar, 3);
+  });
+
+  it('ajeitar as costas recorta as bordas, mas mantém o formato e a área de terra', () => {
+    // Um continente redondo, desenhado à mão, com a borda lisa.
+    const c = new Uint8Array(total);
+    pintar(c, N, [0, 0, 1], [0, 0, 1], 0.7, true);
+    const viz = tabelas.vizinhas(N);
+    const bordas = (m: Uint8Array) => { let b = 0; for (let k = 0; k < total; k++) for (let v = 0; v < 4; v++) if (m[viz[4 * k + v]!] !== m[k]) b++; return b; };
+    const novo = ajeitarCostas(c, N, 'x', 1);
+    expect(parteDeMar(novo, N)).toBeCloseTo(parteDeMar(c, N), 3);
+    expect(bordas(novo)).toBeGreaterThan(1.3 * bordas(c));
+    // Longe da costa (mais de 1000 km, ou 0,16 radiano), nada muda.
+    for (let k = 0; k < total; k++) {
+      const angulo = Math.acos(Math.max(-1, Math.min(1, d[3 * k + 2]!)));
+      if (Math.abs(angulo - 0.7) > 0.16) expect(novo[k]).toBe(c[k]);
+    }
+    // Cada sorteio dá um jeito diferente, e a mesma semente dá o mesmo.
+    expect(ajeitarCostas(c, N, 'x', 1)).toEqual(novo);
+    expect(ajeitarCostas(c, N, 'y', 1)).not.toEqual(novo);
   });
 
   it('a água da Terra aceita o mar da Terra; mais água, mais mar', () => {

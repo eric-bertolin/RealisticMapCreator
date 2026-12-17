@@ -96,6 +96,26 @@ export const IDADE = {
   oceanosPorGa: 1, comecaAPerder: 47,
 } as const;
 
+/**
+ * Botão "Ajeitar as costas": bordas irregulares nos continentes desenhados, sem mudar o formato nem a área de terra.
+ * As costas reais são fractais: medidas com réguas cada vez menores, ficam cada vez mais longas, com dimensão
+ * de 1,02 (África do Sul) a 1,25 (oeste da Grã-Bretanha) (Mandelbrot, 1967, com os dados de Richardson).
+ * Num relevo fractal, as curvas de nível têm dimensão D = 2 − H, e cada oitava do ruído tem a força
+ * multiplicada por 2^−H (Mandelbrot, 1975).
+ */
+export const COSTAS = {
+  /** Escolha: dimensão fractal das costas, perto do meio da faixa medida na Terra. */
+  dimensao: 1.2,
+  /** Escolha: quanto a costa pode entrar ou sair do desenho, em km. Mais longe que isso, nada muda. */
+  alcanceKm: 320,
+  /** Escolha: as maiores baías e penínsulas criadas têm cerca deste tamanho, em km. */
+  maiorKm: 1500,
+  /** Escolha: torção do ruído, em partes do alcance, para as baías e os cabos ficarem curvos. */
+  torcao: 0.6,
+  /** Escolha: em faixas estreitas, a costa anda no máximo esta parte da meia largura da faixa. */
+  estreito: 0.6,
+} as const;
+
 export const AGUA = {
   /** Volume dos oceanos da Terra espalhado por igual na superfície, em km. */
   camadaDaTerraKm: 2.62,

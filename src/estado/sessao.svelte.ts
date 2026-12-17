@@ -1020,6 +1020,15 @@ export class Sessao {
     if (continentes) this.aplicar(textos.acoes.sortearContinentes, { continentes });
   }
 
+  /** Bordas com jeito de costa real, sem mudar o formato nem a área de terra do desenho. */
+  async ajeitarCostas(): Promise<void> {
+    const { continentes } = this.escolhas;
+    if (!continentes) return;
+    const pedido = { continentes, n: GRADE_MEDIA, semente: novaSemente(), raio: this.mundo.raio };
+    const novos = await this.#sortear((p, sinal) => p.executar('costas', pedido, { sinal }));
+    if (novos && this.escolhas.continentes === continentes) this.aplicar(textos.acoes.costas, { continentes: novos });
+  }
+
   async #sortear<R>(fazer: (p: Equipe['principal'], sinal: AbortSignal) => Promise<R>): Promise<R | null> {
     this.#sorteio?.abort();
     const meu = (this.#sorteio = new AbortController());

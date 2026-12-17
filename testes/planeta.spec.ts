@@ -142,6 +142,75 @@ test('desenha placas com o lápis, edita o movimento, junta e desfaz', async ({ 
   await expect.poll(() => placas(page)).toBe(total - 1);
 });
 
+test('desenha placas e continentes no mapa plano', async ({ page }) => {
+  await ateAsPlacas(page);
+  await botao(page, 'Ver mapa plano').click();
+  await expect(botao(page, 'Girar globo')).toBeHidden();
+  await expect(page.locator('.rodape')).toContainText('botão direito para mover o mapa');
+
+  // Barra de escala: redonda, entre 48 e 120 px, e menor ao aproximar. Longe do equador, diz a latitude.
+  const escala = page.locator('[data-escala]');
+  const medir = async () => ({
+    km: Number(await escala.getAttribute('data-escala')),
+    px: await escala.locator('.barra').evaluate((e) => e.getBoundingClientRect().width),
+  });
+  await expect(escala).toBeVisible();
+  const inteiro = await medir();
+  expect(inteiro.px).toBeGreaterThanOrEqual(47);
+  expect(inteiro.px).toBeLessThanOrEqual(121);
+  expect(String(inteiro.km)).toMatch(/^[125]0*$/);
+  await expect(escala).not.toContainText('latitude');
+  await page.mouse.move(CENTRO.x, CENTRO.y - 250);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -300);
+  await expect.poll(async () => (await medir()).km).toBeLessThan(inteiro.km);
+  await expect(escala).toContainText(/na latitude \d+° N/);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 300);
+  await expect.poll(async () => (await medir()).km).toBe(inteiro.km);
+
+  // Uma linha de lado a lado do mapa segue um paralelo e separa o norte do sul.
+  await arrastar(page, [[-760, -120], [-300, -110], [300, -130], [760, -120]]);
+  await expect.poll(() => placas(page)).toBe(2);
+  await arrastar(page, circulo(150).map(([x, y]) => [x - 250, y + 150] as [number, number]));
+  await expect.poll(() => placas(page)).toBeGreaterThan(2);
+  const total = await placas(page);
+
+  // O botão direito move o mapa sem desenhar.
+  await page.mouse.move(CENTRO.x, CENTRO.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(CENTRO.x + 300, CENTRO.y, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+  expect(await placas(page)).toBe(total);
+
+  await page.getByRole('radio', { name: 'Movimento', exact: true }).check();
+  await arrastar(page, [[200, 200], [320, 200]]);
+  await expect(page.locator('label[for="velocidade"] output')).toContainText('cm/ano');
+  await page.screenshot({ path: test.info().outputPath('placas-no-mapa.png') });
+
+  await aba(page, 'Continentes').click();
+  await expect(botao(page, 'Ver globo')).toBeVisible();
+  const antes = await mar(page);
+  await arrastar(page, [[-400, 100], [-200, 150], [0, 100]]);
+  await expect.poll(() => mar(page)).toBeLessThan(antes);
+  await page.screenshot({ path: test.info().outputPath('continentes-no-mapa.png') });
+
+  // Ajeitar as costas recorta as bordas sem mudar a área de terra; Desfazer volta.
+  const pintado = await mar(page);
+  await botao(page, 'Ajeitar as costas').click();
+  await expect(botao(page, 'Desfazer')).toHaveAttribute('title', 'Desfazer: ajeitar as costas');
+  expect(Math.abs((await mar(page)) - pintado)).toBeLessThan(0.002);
+  await page.screenshot({ path: test.info().outputPath('costas-ajeitadas.png') });
+  await botao(page, 'Desfazer').click();
+  await expect(botao(page, 'Desfazer')).not.toHaveAttribute('title', 'Desfazer: ajeitar as costas');
+
+  // A etapa Planeta mostra a prévia no globo, sem o botão do mapa.
+  await aba(page, 'Planeta').click();
+  await expect(botao(page, 'Ver globo')).toBeHidden();
+  await expect(botao(page, 'Girar globo')).toBeVisible();
+  await aba(page, 'Placas').click();
+  await botao(page, 'Ver globo').click();
+  await expect(botao(page, 'Ver mapa plano')).toBeVisible();
+});
+
 test('pinta e apaga continentes, e avisa quando a água não combina', async ({ page }) => {
   await ateAsPlacas(page);
   await page.getByRole('radio', { name: 'Crosta única', exact: true }).check();
