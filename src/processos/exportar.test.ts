@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, unzipSync, unzlibSync } from 'fflate';
 import { montarClima, montarMundo, sortearDesenho } from '../nucleo/apoioDeTeste';
 import { GRADE_DO_CLIMA, resumirTerreno } from '../nucleo/clima';
 import { TERRA } from '../nucleo/constantes';
 import { LATLON_PEQUENO, exportarPlaneta, type PedidoDeExportacao } from '../nucleo/exportacao';
 import { celulaDaDirecao, GRADE_MEDIA, totalDeCelulas } from '../nucleo/grade';
 import { calcularRecursos, paraTela, semMoldura } from '../nucleo/mapaDeRecursos';
+import { fazerPng } from '../nucleo/png';
 import { GEMAS, MINERAIS, SOLOS, FERTILIDADE } from '../nucleo/recursos';
 import { calcularSuperficie } from '../nucleo/superficie';
 import { concluir } from '../nucleo/tarefa';
@@ -34,9 +35,10 @@ function montarPedido(largura: number): PedidoDeExportacao {
       n: c.n, costa: c.costa, limite: c.limite, sobe: c.sobe, colide: c.colide, largo: c.largo, abre: c.abre, historia: null,
       marcos: mundo.marcos, idade: mundo.idade, continentes: desenho.continentes, placas: desenho.placas,
     },
+    rios: relevo.rios,
     momentoMa: 0,
     historia: [{ momentoMa: 0, continentes: desenho.continentes, placas: desenho.placas, resumo: null, giros: desenho.giros }],
-    imagens: [{ nome: 'natural', largura, altura: largura / 2, rgba: new Uint8Array(2 * largura * largura).fill(128) }],
+    imagens: [{ nome: 'natural', largura, altura: largura / 2, png: concluir(fazerPng(largura, largura / 2, new Uint8Array(2 * largura * largura).fill(128), 'rgba')) }],
     cores: { solo: SOLOS.map(() => '#808080'), rocha: ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555'] },
   };
 }
@@ -57,7 +59,7 @@ describe('exportação do planeta', () => {
     expect(arquivos['LEIA-ME.txt']).toBeDefined();
     for (const a of json.arquivos) {
       expect(arquivos[a.caminho], a.caminho).toBeDefined();
-      if (a.caminho.endsWith('.png')) continue;
+      if (a.caminho.endsWith('.png') || a.caminho.endsWith('.json')) continue;
       const pontos = a.grade === 'programa' ? totalDeCelulas(a.n!) : a.largura! * a.altura!;
       expect(arquivos[a.caminho]!.byteLength, a.caminho).toBe(pontos * BYTES[a.tipo] * (a.camadas ?? 1));
     }
@@ -115,6 +117,48 @@ describe('exportação do planeta', () => {
     // Os resumos somam a superfície inteira.
     expect(tela.resumo.rochas.reduce((t, v) => t + v, 0)).toBeCloseTo(1, 3);
     expect(tela.resumo.solos.reduce((t, v) => t + v, 0)).toBeCloseTo(1, 3);
+  });
+
+  it('marca mar, lagos e rios, e desenha os rios como linhas', () => {
+    const agua = ler('grade/agua.bin').v, altura = ler('grade/altura.bin').v, lago = ler('grade/lago.bin').v, declive = ler('grade/declividade.bin').v;
+    const conta = [0, 0, 0, 0];
+    for (let k = 0; k < agua.length; k++) {
+      conta[agua[k]!]!++;
+      if (agua[k] === 1) expect(altura[k]! + lago[k]!).toBeLessThanOrEqual(0);
+      if (agua[k] === 2) expect(lago[k]).toBeGreaterThan(0);
+    }
+    expect(conta[0]).toBeGreaterThan(0); expect(conta[1]).toBeGreaterThan(0); expect(conta[3]).toBeGreaterThan(0);
+    expect(Math.max(...declive)).toBeGreaterThan(0);
+    const rios = JSON.parse(strFromU8(arquivos['rios.json']!)) as { features: { geometry: { coordinates: [number, number][] }; properties: { drenagem: number[]; vazao: number[] } }[] };
+    expect(rios.features.length).toBeGreaterThan(10);
+    for (const f of rios.features) {
+      const c = f.geometry.coordinates;
+      expect(c.length).toBeGreaterThanOrEqual(2);
+      expect(f.properties.drenagem.length).toBe(c.length);
+      for (const [lon, lat] of c) { expect(Math.abs(lon)).toBeLessThanOrEqual(180); expect(Math.abs(lat)).toBeLessThanOrEqual(90); }
+      // A água só cresce rio abaixo.
+      for (let i = 1; i < c.length; i++) expect(f.properties.drenagem[i]).toBeGreaterThanOrEqual(f.properties.drenagem[i - 1]! - 1);
+    }
+    // Cada ponto de rio cai numa célula marcada como rio, lago ou mar (ou vizinha a uma).
+    const marcado = (lon: number, lat: number) => {
+      const la = (lat * Math.PI) / 180, lo = (lon * Math.PI) / 180;
+      return agua[celulaDaDirecao(GRADE_MEDIA, Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo))]! > 0;
+    };
+    let certos = 0, pontos = 0;
+    for (const f of rios.features) for (const [lon, lat] of f.geometry.coordinates) { pontos++; if (marcado(lon, lat)) certos++; }
+    expect(certos / pontos).toBeGreaterThan(0.7);
+  });
+
+  it('comprime o PNG aos pedaços sem mudar os pixels', () => {
+    // Maior que um pedaço, e com a última parte incompleta.
+    const l = 1500, a = 701, pixels = Uint8Array.from({ length: 4 * l * a }, (_, i) => (i * 31 + (i >> 9)) & 255);
+    const png = concluir(fazerPng(l, a, pixels, 'rgba')), v = new DataView(png.buffer), tamanho = v.getUint32(33);
+    const cru = unzlibSync(png.subarray(41, 41 + tamanho));
+    expect(cru.length).toBe((4 * l + 1) * a);
+    for (let y = 0; y < a; y++) {
+      expect(cru[y * (4 * l + 1)]).toBe(0);
+      expect(Buffer.compare(cru.subarray(y * (4 * l + 1) + 1, (y + 1) * (4 * l + 1)), pixels.subarray(4 * l * y, 4 * l * (y + 1)))).toBe(0);
+    }
   });
 
   it('gera PNGs válidos', () => {

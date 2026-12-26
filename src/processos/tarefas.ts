@@ -10,6 +10,7 @@ import { CLIMA, type CondicoesDoPlaneta } from '../nucleo/constantes';
 import { calcularCampos, type Desenho } from '../nucleo/campos';
 import { desempacotar, empacotar } from '../nucleo/empacotar';
 import { exportarPlaneta, type PedidoDeExportacao } from '../nucleo/exportacao';
+import { fazerPng } from '../nucleo/png';
 import { calcularRecursos, paraTela, type PedidoDeRecursos, type RecursosParaTela } from '../nucleo/mapaDeRecursos';
 import { envelhecer } from '../nucleo/envelhecer';
 import { simularGravidade, type PedidoDeGravidade } from '../nucleo/gravidade';
@@ -197,6 +198,7 @@ export const tarefas = {
   superficie: (o: PedidoDaSuperficie) => calcularSuperficie(o),
   texturas: (o: PedidoDeTexturas) => montarTexturas(o),
   exportar: (o: PedidoDeExportacao) => exportarPlaneta(o),
+  png: (o: { largura: number; altura: number; rgba: Uint8Array }) => fazerPng(o.largura, o.altura, o.rgba, 'rgba'),
   *recursos(o: PedidoDeRecursos): Tarefa<RecursosParaTela> { return paraTela(yield* calcularRecursos(o)); },
 
   *rios(o: PedidoDeRios): Tarefa<RelevoParaTela> {

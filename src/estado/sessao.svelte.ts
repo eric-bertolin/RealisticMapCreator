@@ -1119,13 +1119,28 @@ export class Sessao {
 
   /**
    * Monta o zip da exportação do planeta aberto, fora da tela principal. As imagens com as cores do
-   * globo vêm prontas da tela. Devolve nulo se não deu.
+   * globo são tiradas pela tela, uma por vez, e comprimidas em outros processos. Devolve nulo se não deu.
    */
-  async exportar(largura: number, imagens: ImagemPronta[], cores: PedidoDeExportacao['cores']): Promise<Baixado | null> {
+  async exportar(largura: number, fotos: { nome: string; tirar: () => Promise<Uint8Array<ArrayBuffer>> }[], cores: PedidoDeExportacao['cores']): Promise<Baixado | null> {
     const clima = this.climaAtual, relevo = this.relevo, campos = this.#campos, e = this.escolhas;
     if (!this.podeExportar || !clima || !relevo || !campos || !e.continentes || this.exportando !== null) return null;
     this.exportando = 0;
+    const PARTE_DAS_FOTOS = 0.4;
     try {
+      const altura = largura / 2, imagens: ImagemPronta[] = [];
+      let anterior: Promise<void> = Promise.resolve();
+      for (const [i, { nome, tirar }] of fotos.entries()) {
+        const rgba = await tirar();
+        // No máximo duas imagens abertas de cada vez: a de 8192 × 4096 ocupa 134 MB.
+        await anterior;
+        this.exportando = (PARTE_DAS_FOTOS * (i + 1)) / fotos.length;
+        anterior = this.#equipe.proximo().executar('png', { largura, altura, rgba }, { transferir: [rgba.buffer] })
+          .then((png) => { imagens.push({ nome, largura, altura, png }); });
+        anterior.catch(() => {}); // o erro aparece no próximo await
+      }
+      await anterior;
+      // Se o planeta mudou enquanto as imagens eram tiradas, elas não combinam com os mapas.
+      if (this.relevo !== relevo || this.climaAtual !== clima) throw new Error('o planeta mudou durante a exportação');
       const momentos = [0, ...e.fotos.map((f) => f.momentoMa)];
       const historia: FotoParaExportar[] = await Promise.all(momentos.map(async (momentoMa) => {
         const mapas = await this.#mapasEm(e, momentoMa), foto = e.fotos.find((f) => f.momentoMa === momentoMa);
@@ -1140,9 +1155,9 @@ export class Sessao {
       const bytes = await this.#equipe.principal.executar('exportar', {
         ...base, geral, textos: { descricoes: textos.exportacao.descricoes, leiaMe: textos.exportacao.leiaMe(e.nome) },
         largura, clima: { temperatura: clima.temperatura, chuva: clima.chuva, vento: clima.vento, corrente: clima.corrente },
-        mensal: clima.mensal, crosta: { ...base.crosta, placas: e.crostaUnica ? null : e.placas },
+        mensal: clima.mensal, crosta: { ...base.crosta, placas: e.crostaUnica ? null : e.placas }, rios: relevo.rios,
         momentoMa: e.momento, historia, imagens, cores,
-      }, { aoProgredir: (v) => { this.exportando = v; }, transferir: imagens.map((i) => i.rgba.buffer as ArrayBuffer) });
+      }, { aoProgredir: (v) => { this.exportando = PARTE_DAS_FOTOS + (1 - PARTE_DAS_FOTOS) * v; }, transferir: imagens.map((i) => i.png.buffer as ArrayBuffer) });
       return { nome: textos.exportacao.arquivo(e.nome || textos.exportacao.semNome, e.momento), bytes };
     } catch (erro) {
       if (!foiCancelado(erro)) this.erro = textos.exportacao.erro;

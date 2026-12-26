@@ -193,6 +193,7 @@ export const pt = {
     indisponivel: 'Abra um planeta rochoso e espere o relevo e o clima ficarem prontos para exportar.',
     tamanho: 'Largura dos mapas em latitude e longitude',
     pixels: (largura: number) => `${numero(largura)} × ${numero(largura / 2)}`,
+    soImagens: (imagens: number, numeros: number) => `Neste tamanho, as imagens saem em ${numero(imagens)} × ${numero(imagens / 2)} e os mapas em números continuam em ${numero(numeros)} × ${numero(numeros / 2)}, que já é o detalhe calculado. Demora mais e usa bastante memória.`,
     exportar: 'Exportar planeta', exportando: (v: number) => `Exportando: ${porcento(v)}`,
     erro: 'Não foi possível exportar o planeta.', semNome: 'planeta',
     arquivo: (nome: string, momento: number) => (momento ? `${nome} - ${numero(momento)} Ma` : nome),
@@ -200,6 +201,9 @@ export const pt = {
       altura: 'Altura do chão, em metros. No mar e nos lagos, a do fundo.',
       lago: 'Profundidade da água dos lagos, em metros. Zero fora deles.',
       drenagem: 'Área que escorre por cada ponto, em km², com o escoamento médio da Terra. Os rios são os pontos com os valores maiores.',
+      agua: 'Água na superfície, pelo número da legenda "agua": 0 terra, 1 mar, 2 lago, 3 rio. Rio é onde a drenagem passa de "agua.rioAPartirDeKm2".',
+      declividade: 'Inclinação do chão até os pontos vizinhos, em graus, na distância de um ponto da grade. Na água, a da superfície.',
+      rios: 'Rios como no globo, em GeoJSON: linhas com longitude e latitude em graus, da nascente até a foz ou até o rio em que deságuam, com a drenagem (km²) e a vazão (m³/s) de cada ponto.',
       clima: 'Clima de Köppen-Geiger, pelo número da legenda "clima". Zero é mar.',
       bioma: 'Vegetação que o clima permite, pelo número da legenda "bioma". O planeta não tem vida: é o potencial. Onde o bioma foi forçado no God Mode, vale o forçado.',
       biomaForcado: '1 onde o bioma foi forçado no God Mode, em vez de sair do clima; 0 no resto.',
@@ -242,6 +246,7 @@ grade/: mapas na grade do próprio programa, um cubo projetado na esfera. É a f
 latlon/: os mesmos mapas em latitude e longitude (equirretangular), mais fáceis de usar em outros programas.
 mensal/: temperatura, chuva, vento, gelo e furacões em cada mês.
 minerios/ e gemas/ (dentro de grade/ e latlon/): a chance de cada mineral e gema, de 0 a 1. As rochas, os solos, a fertilidade e a produtividade ficam na própria grade/ e latlon/.
+rios.json: os rios como linhas (GeoJSON), com a vazão de cada ponto.
 historia/: onde estavam os continentes e as placas em cada momento da linha do tempo.
 imagens/: imagens PNG para ver o planeta.
 

@@ -3,7 +3,7 @@
   import {
     IDIOMAS, mudarGodMode, mudarPreferencia, preferencias, QUALIDADES, SISTEMAS_DE_UNIDADES, VELOCIDADES_INICIAIS,
   } from '../estado/preferencias.svelte';
-  import { LARGURAS_DA_EXPORTACAO } from '../nucleo/exportacao';
+  import { LARGURAS_DA_EXPORTACAO, MAIOR_LARGURA_DOS_NUMEROS } from '../nucleo/exportacao';
   import { textos } from '../textos';
 
   /** Dentro do jogo: a exportação do planeta aberto. `exportar` só existe com um planeta aberto. */
@@ -42,6 +42,7 @@
             {#each LARGURAS_DA_EXPORTACAO as l (l)}<option value={l}>{x.pixels(l)}</option>{/each}
           </select>
         </label>
+        {#if largura > MAIOR_LARGURA_DOS_NUMEROS}<p class="ajuda">{x.soImagens(largura, MAIOR_LARGURA_DOS_NUMEROS)}</p>{/if}
         <div class="linha">
           <button type="button" disabled={exportando !== null} onclick={() => exportar(largura)}>
             {exportando === null ? x.exportar : x.exportando(exportando)}

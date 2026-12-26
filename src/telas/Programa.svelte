@@ -182,10 +182,10 @@
   /** As imagens com as cores do globo saem da placa de vídeo; o resto é montado fora da tela principal. */
   async function exportarPlaneta(largura: number) {
     if (!globo) return;
-    const altura = largura / 2, imagens = [];
+    const g = globo;
     const pedidas: [string, Camada, boolean][] = [['natural', 'natural', true], ['esteril', 'natural', false], ['altitude', 'altitude', true], ['climas', 'climas', true], ['biomas', 'biomas', true]];
-    for (const [nome, camada, comVida] of pedidas) imagens.push({ nome, largura, altura, rgba: await globo.fotografarMapa(largura, altura, camada, comVida) });
-    const pronto = await sessao.exportar(largura, imagens, { solo: COR_DO_SOLO, rocha: COR_DA_ROCHA });
+    const fotos = pedidas.map(([nome, camada, comVida]) => ({ nome, tirar: () => g.fotografarMapa(largura, largura / 2, camada, comVida) }));
+    const pronto = await sessao.exportar(largura, fotos, { solo: COR_DO_SOLO, rocha: COR_DA_ROCHA });
     if (pronto) entregar(pronto, 'zip');
   }
 

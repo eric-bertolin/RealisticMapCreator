@@ -281,7 +281,10 @@ test('gera o planeta dentro das metas', async ({ page }, info) => {
   expect(comClima).toBeGreaterThanOrEqual(meta);
 });
 
+// `LARGURA=8192` mede o tamanho maior, que leva mais tempo e não tem a meta de 30 s.
 test('exporta o planeta com os mapas, o histórico e as imagens', async ({ page }, info) => {
+  const grande = Number(process.env.LARGURA) > 2048;
+  if (grande) test.setTimeout(400_000);
   await ateAsPlacas(page);
   await sortearTudo(page);
   await botao(page, 'Gerar planeta').click();
@@ -295,7 +298,7 @@ test('exporta o planeta com os mapas, o histórico e as imagens', async ({ page 
     let antes = performance.now();
     setInterval(() => { const t = performance.now(); w.pior = Math.max(w.pior, t - antes); antes = t; }, 5);
   });
-  const inicio = Date.now(), espera = page.waitForEvent('download', { timeout: 120_000 });
+  const inicio = Date.now(), espera = page.waitForEvent('download', { timeout: grande ? 300_000 : 120_000 });
   await exato(page, 'Exportar planeta').click();
   const baixado = await espera, segundos = (Date.now() - inicio) / 1000;
   const trava = await page.evaluate(() => (window as unknown as { pior: number }).pior);
@@ -308,14 +311,17 @@ test('exporta o planeta com os mapas, o histórico e as imagens', async ({ page 
   for (const a of json.arquivos) expect(arquivos[a.caminho], a.caminho).toBeDefined();
   expect(json.planeta.raioKm).toBe(6371);
   expect(json.estrelas.length).toBe(1);
-  for (const nome of ['grade/altura.bin', 'latlon/solo.bin', 'grade/mensal/temperatura.bin', 'imagens/natural.png', 'imagens/mapaDeAltura.png', 'LEIA-ME.txt'])
+  for (const nome of ['grade/altura.bin', 'latlon/solo.bin', 'grade/mensal/temperatura.bin', 'imagens/natural.png', 'imagens/mapaDeAltura.png', 'LEIA-ME.txt', 'latlon/agua.bin', 'latlon/declividade.bin', 'rios.json'])
     expect(arquivos[nome], nome).toBeDefined();
   // A imagem natural tem mar e terra: não é de uma cor só.
   const natural = arquivos['imagens/natural.png']!;
   const tamanho = readFileSync(caminho).byteLength / 1e6;
   console.log(JSON.stringify({ exportacao: segundos, trava: Math.round(trava), mb: Number(tamanho.toFixed(1)), arquivos: Object.keys(arquivos).length, natural: natural.byteLength }));
   expect(natural.byteLength).toBeGreaterThan(50_000);
-  expect(segundos).toBeLessThan(30);
+  const largura = Number(process.env.LARGURA ?? 2048);
+  for (const nome of Object.keys(arquivos).filter((a) => a.endsWith('.png'))) expect(Buffer.from(arquivos[nome]!).readUInt32BE(16), nome).toBe(largura);
+  expect(arquivos['latlon/altura.bin']!.byteLength).toBe(2 * Math.min(largura, 2048) ** 2);
+  expect(segundos).toBeLessThan(grande ? 180 : 30);
   // As imagens saem da placa de vídeo em faixas, uma por quadro; a montagem do arquivo roda fora da tela.
   expect(trava).toBeLessThan(200);
 });

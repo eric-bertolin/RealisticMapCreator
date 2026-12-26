@@ -203,13 +203,18 @@ export function baixarMar(altura: Float32Array<ArrayBuffer>, n: number, restante
 
 export const NUMEROS_POR_TRECHO = 9;
 
+/** Área drenada, em km², a partir da qual o rio aparece na grade de lado `n`. A exportação usa a mesma. */
+export function areaDoRio(n: number, raio = 1): number {
+  const celulaKm2 = (4 * Math.PI * (RAIO_DA_TERRA_KM * raio) ** 2) / totalDeCelulas(n);
+  return Math.max(RIOS.areaVisivel * Math.min(1, raio ** 2), celulaKm2 * 5);
+}
+
 /**
  * Trechos de rio prontos para desenhar: direção e altura das duas pontas e a
  * área drenada. As curvas saem de um pequeno desvio fixo em cada célula.
  */
 export function trechosDeRio(semente: string, n: number, r: ResultadoDosRios, raio = 1): Float32Array<ArrayBuffer> {
-  const porFace = n * n, celulaKm2 = (4 * Math.PI * (RAIO_DA_TERRA_KM * raio) ** 2) / totalDeCelulas(n);
-  const minima = Math.max(RIOS.areaVisivel * Math.min(1, raio ** 2), celulaKm2 * 5);
+  const porFace = n * n, minima = areaDoRio(n, raio);
   const chave = criarSorteio(semente, 'rios/curvas').inteiro(1, 2 ** 31) | 1;
   const desvio = (k: number, eixo: number) => {
     let a = Math.imul(k + 1, 0x9e3779b1) ^ Math.imul(eixo, 0x85ebca6b) ^ chave;

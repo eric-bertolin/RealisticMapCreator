@@ -94,7 +94,7 @@ Fora dos limites físicos, as fórmulas perdem a confiança. Os avisos continuam
 
 ## Exportar um planeta
 
-Abra um planeta rochoso já gerado, vá em **Ajustes** e use **Exportar planeta**. Escolha a largura dos mapas (512, 1024 ou 2048 pontos). O zip traz:
+Abra um planeta rochoso já gerado, vá em **Ajustes** e use **Exportar planeta**. Escolha a largura dos mapas (512, 1024, 2048 ou 8192 pontos; em 8192, só as imagens ficam maiores, e os mapas em números continuam em 2048). O zip traz:
 
 - mapas na grade do programa e em latitude e longitude: altura, rios e lagos, clima, biomas, solo, fertilidade, produtividade, rocha, 27 minerais e 14 gemas;
 - temperatura e chuva de cada mês;
