@@ -23,5 +23,7 @@ export default defineConfig({
   plugins: [svelte(), avisosDeLicenca()],
   worker: { format: 'es' },
   build: { target: 'es2023', chunkSizeWarningLimit: 800 },
+  // O Rust escreve milhares de arquivos nesta pasta ao montar.
+  server: { watch: { ignored: ['**/src-tauri/**'] } },
   test: { include: ['src/**/*.test.ts'], testTimeout: 60_000 },
 });

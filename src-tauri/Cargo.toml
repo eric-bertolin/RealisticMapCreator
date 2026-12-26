@@ -1,0 +1,13 @@
+[package]
+name = "realistic-map-creator"
+version = "1.0.0"
+description = "Create a galaxy, a planetary system and a planet with relief, rivers, climate, biomes and resources."
+license = "MIT"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

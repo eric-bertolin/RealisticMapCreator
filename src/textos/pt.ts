@@ -1,4 +1,10 @@
+import { noPC } from './ambiente';
 import { fahrenheit, MILHAS2_POR_KM2, MILHAS_POR_KM, MM_POR_POLEGADA, PES_POR_METRO, unidades } from './unidades.svelte';
+
+/** Onde as galáxias ficam guardadas. */
+const AQUI = noPC ? 'neste computador' : 'neste navegador';
+/** O navegador mostra o download; a janela do programa, não. */
+const DOWNLOADS = noPC ? ' O arquivo vai para a pasta Downloads.' : '';
 
 const imperial = () => unidades.sistema === 'imperial';
 const numero = (v: number, casas = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
@@ -123,9 +129,9 @@ export const pt = {
     verSistema: 'Ver sistema', verGalaxia: 'Ver galáxia', crieAntes: 'Crie o planeta para liberar as outras etapas.', lendo: 'Abrindo o planeta',
     sortear: 'Sortear', girarGlobo: 'Girar globo', pausarGlobo: 'Pausar giro',
     verMapa: 'Ver mapa plano', verGlobo: 'Ver globo',
-    salvo: 'Salvo', salvando: 'Salvando', naoSalvo: 'Não foi possível salvar neste navegador.',
-    naoAbriu: 'Não foi possível abrir esta galáxia. Ela continua guardada neste navegador.',
-    naoLeu: 'Não foi possível ler este planeta no navegador.',
+    salvo: 'Salvo', salvando: 'Salvando', naoSalvo: `Não foi possível salvar ${AQUI}.`,
+    naoAbriu: `Não foi possível abrir esta galáxia. Ela continua guardada ${AQUI}.`,
+    naoLeu: `Não foi possível ler este planeta ${AQUI}.`,
     comoGirar: 'Arraste fora do planeta, ou com o botão direito, para girar. A roda do mouse aproxima.',
     comoMover: 'Arraste com o botão direito para mover o mapa. A roda do mouse aproxima.',
     comoVer: 'Arraste para girar o globo ou mover o mapa. A roda do mouse aproxima.',
@@ -137,15 +143,16 @@ export const pt = {
     },
   },
   inicio: {
-    novo: 'Novo', carregar: 'Carregar', semSaves: 'Nenhuma galáxia salva neste navegador.', arquivo: 'Abrir arquivo', ajustes: 'Ajustes',
+    novo: 'Novo', carregar: 'Carregar', semSaves: `Nenhuma galáxia salva ${AQUI}.`, arquivo: 'Abrir arquivo', ajustes: 'Ajustes',
     subtitulo: 'Crie uma galáxia, um sistema e um mundo inteiro.', lendo: 'Procurando galáxias salvas', telaInicial: 'Tela inicial', voltar: 'Voltar',
   },
   ajustes: {
-    espaco: 'Espaço usado no navegador', mb: (bytes: number) => (bytes < 1e5 ? 'menos de 0,1 MB' : `${numero(bytes / 1e6, 1)} MB`),
-    protecao: 'Proteção contra limpeza automática', protegido: { sim: 'Ativa', nao: 'Não concedida pelo navegador' },
-    aviso: 'Limpar os dados do site apaga todas as galáxias. Baixe o arquivo das que você quer guardar.',
-    semDados: 'O navegador não informou o espaço usado.', fechar: 'Fechar',
-    preferencias: 'Preferências', preferenciasAjuda: 'Valem para todas as galáxias e ficam só neste navegador.',
+    espaco: noPC ? 'Espaço usado no computador' : 'Espaço usado no navegador', mb: (bytes: number) => (bytes < 1e5 ? 'menos de 0,1 MB' : `${numero(bytes / 1e6, 1)} MB`),
+    protecao: 'Proteção contra limpeza automática', protegido: { sim: 'Ativa', nao: noPC ? 'Não concedida' : 'Não concedida pelo navegador' },
+    aviso: noPC ? 'As galáxias ficam nos dados do programa. Baixe o arquivo das que você quer guardar, também antes de desinstalar.'
+      : 'Limpar os dados do site apaga todas as galáxias. Baixe o arquivo das que você quer guardar.',
+    semDados: 'Não foi possível saber o espaço usado.', fechar: 'Fechar',
+    preferencias: 'Preferências', preferenciasAjuda: `Valem para todas as galáxias e ficam só ${AQUI}.`,
     qualidade: 'Qualidade do visual', qualidades: { alta: 'Alta', media: 'Média', baixa: 'Baixa, para computadores mais fracos' },
     qualidadeAjuda: 'A nitidez muda na hora. O relevo do globo, as estrelas da galáxia e os asteroides mudam ao abrir a tela de novo. Os cálculos e os dados não mudam.',
     velocidade: 'Órbitas ao abrir um sistema', velocidades: { parada: 'Paradas', lenta: 'Devagar', normal: 'Normais', rapida: 'Depressa' },
@@ -189,7 +196,7 @@ export const pt = {
   },
   exportacao: {
     titulo: 'Exportar planeta',
-    ajuda: 'Gera um arquivo .zip com os dados do planeta aberto, para usar em outros programas: mapas em números, histórico e imagens.',
+    ajuda: `Gera um arquivo .zip com os dados do planeta aberto, para usar em outros programas: mapas em números, histórico e imagens.${DOWNLOADS}`,
     indisponivel: 'Abra um planeta rochoso e espere o relevo e o clima ficarem prontos para exportar.',
     tamanho: 'Largura dos mapas em latitude e longitude',
     pixels: (largura: number) => `${numero(largura)} × ${numero(largura / 2)}`,
@@ -254,24 +261,24 @@ Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, 
 `,
   },
   biblioteca: {
-    titulo: 'Galáxias salvas', vazia: 'Nenhuma galáxia salva neste navegador.',
+    titulo: 'Galáxias salvas', vazia: `Nenhuma galáxia salva ${AQUI}.`,
     abrir: 'Abrir', renomear: 'Renomear', baixar: 'Baixar', excluir: 'Excluir', nome: 'Nome da galáxia', salvarNome: 'Salvar nome', cancelar: 'Cancelar', ocupada: 'Trabalhando no arquivo',
     resumo: (sistemas: number, planetas: number) => `${quantos(sistemas, 'sistema', 'sistemas')}, ${quantos(planetas, 'planeta', 'planetas').toLowerCase()}`,
     quando: (data: string) => `Alterada em ${new Date(data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`,
     duplicar: 'Duplicar', duplicarPergunta: (nome: string) => `Duplicar ${nome}?`,
-    duplicarAviso: 'A cópia leva tudo, inclusive a história de cada planeta, e ocupa o mesmo espaço no navegador. Ela é independente: mudar uma não muda a outra.',
+    duplicarAviso: 'A cópia leva tudo, inclusive a história de cada planeta, e ocupa o mesmo espaço. Ela é independente: mudar uma não muda a outra.',
     excluirPergunta: (nome: string) => `Excluir ${nome}?`,
-    excluirAviso: 'Todos os sistemas e planetas dela serão apagados deste navegador. Não dá para desfazer. Se quiser guardar uma cópia, baixe o arquivo antes.',
+    excluirAviso: 'Todos os sistemas e planetas dela serão apagados. Não dá para desfazer. Se quiser guardar uma cópia, baixe o arquivo antes.',
     existe: (nome: string) => `${nome} já está salva aqui`,
-    existeTexto: (aqui: string, arquivo: string) => `A versão do navegador foi alterada em ${aqui}. A do arquivo, em ${arquivo}. Substituir apaga a do navegador.`,
+    existeTexto: (aqui: string, arquivo: string) => `A versão salva aqui foi alterada em ${aqui}. A do arquivo, em ${arquivo}. Substituir apaga a que está salva aqui.`,
     data: (data: string) => new Date(data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
     substituir: 'Substituir', ambas: 'Guardar as duas', copia: (nome: string) => `${nome} (cópia)`,
     erros: {
       invalido: 'Este arquivo não é uma galáxia salva por este programa, ou está danificado.',
       versaoNova: 'Esta galáxia foi salva por uma versão mais nova do programa. Atualize o programa para abri-la.',
       incompleto: 'Faltam partes nesta galáxia, e ela não pode ser aberta.',
-      naoListou: 'Não foi possível ler as galáxias salvas neste navegador.',
-      naoBaixou: 'Não foi possível montar o arquivo.', naoGravou: 'Não foi possível salvar neste navegador.',
+      naoListou: `Não foi possível ler as galáxias salvas ${AQUI}.`,
+      naoBaixou: 'Não foi possível montar o arquivo.', naoGravou: `Não foi possível salvar ${AQUI}.`,
     },
   },
   galaxia: {
@@ -300,7 +307,7 @@ Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, 
     },
     impossivelTitulo: 'Galáxia sem planetas earthlike', impossivelTexto: 'Nessa galáxia é impossível criar planetas capazes de desenvolver vida como na Terra. Tem certeza que deve prosseguir?',
     prosseguir: 'Prosseguir', voltar: 'Voltar',
-    sistemas: 'Sistemas', vazia: 'Você ainda não criou nenhum sistema.', criarSistema: 'Criar sistema', baixar: 'Baixar galáxia', baixarAjuda: 'O programa salva sozinho neste navegador. O arquivo é a sua cópia de segurança.',
+    sistemas: 'Sistemas', vazia: 'Você ainda não criou nenhum sistema.', criarSistema: 'Criar sistema', baixar: 'Baixar galáxia', baixarAjuda: `O programa salva sozinho ${AQUI}. O arquivo é a sua cópia de segurança.${noPC ? ' Ele vai para a pasta Downloads.' : ''}`,
     escolhaLugar: 'Onde fica o sistema?', escolhaLugarAjuda: 'Passe o mouse pela galáxia e clique para escolher. Nenhum lugar é proibido, mas ele não muda depois.',
     legenda: { bom: 'Favorável à vida', medio: 'Intermediário', ruim: 'Desfavorável' },
     discordancia: 'As cores comparam lugares. A ciência ainda discute onde fica a região habitável.',
@@ -761,5 +768,5 @@ Os arquivos .bin são números puros, em little-endian, sem cabeçalho. O tipo, 
     quadros: 'Quadros por segundo', video: 'Placa de vídeo',
     segundos: (s: number) => `${numero(s, 2)} s`,
   },
-  semVideo: 'Este navegador não conseguiu iniciar o 3D (WebGL 2).',
+  semVideo: `${noPC ? 'O programa' : 'Este navegador'} não conseguiu iniciar o 3D (WebGL 2).`,
 };

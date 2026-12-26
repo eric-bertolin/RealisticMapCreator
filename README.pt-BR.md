@@ -38,6 +38,16 @@ npm run dev
 
 Depois, abra http://localhost:5173.
 
+## Programa de PC (Windows)
+
+O mesmo programa também roda numa janela própria, com o [Tauri](https://tauri.app). Além do Node.js, precisa do [Rust](https://rustup.rs) e do Visual Studio com "Desenvolvimento para desktop com C++".
+
+```
+npm run pc:montar
+```
+
+O instalador e um zip portátil saem em `lancamento`. Os saves do app são separados dos do navegador: para levar uma galáxia, use **Baixar galáxia** num e **Abrir arquivo** no outro.
+
 ## Comandos
 
 | Comando | O que faz |
@@ -47,6 +57,8 @@ Depois, abra http://localhost:5173.
 | `npm run test:tela` | Abre o Chrome, usa o programa e mede o desempenho |
 | `npm run verificar` | Procura erros de tipo no código |
 | `npm run build` | Monta a versão final na pasta `dist` |
+| `npm run pc` | Abre a janela do programa de PC, para desenvolvimento |
+| `npm run pc:montar` | Monta o instalador e o zip portátil do programa de PC |
 
 ## Organização
 
@@ -60,7 +72,8 @@ Depois, abra http://localhost:5173.
 | `src/visual` | 3D (Three.js) |
 | `src/telas` | Botões, sliders e avisos (Svelte) |
 | `src/textos` | Textos da interface, um arquivo por idioma |
-| `ferramentas` | Conversão das tabelas originais |
+| `src-tauri` | Janela do programa de PC (Tauri) |
+| `ferramentas` | Conversão das tabelas originais, montagem do programa de PC e avisos de licença do Rust |
 | `testes` | Uso do programa no Chrome, e a Terra reduzida para conferir o clima |
 
 ## Saves
@@ -71,5 +84,5 @@ O programa salva sozinho no navegador, uma galáxia por save. O botão "Baixar g
 
 - Código sob a [licença MIT](LICENSE).
 - As tabelas de radiação em `src/dados` foram convertidas do [HEXTOR](https://github.com/BlueMarbleSpace/hextor), de Haqq-Misra e Hayworth, com licença MIT. O aviso está em `src/dados/LICENSE-HEXTOR.txt`.
-- As bibliotecas e os dados que vão no programa montado (Three.js, fflate, idb e as tabelas do HEXTOR) mantêm as próprias licenças, listadas em [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). O `npm run build` copia esse arquivo e o `LICENSE` para `dist/`.
+- As bibliotecas e os dados que vão no programa montado (Three.js, fflate, idb e as tabelas do HEXTOR) mantêm as próprias licenças, listadas em [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). O `npm run build` copia esse arquivo e o `LICENSE` para `dist/`. O instalador do programa de PC leva também `src-tauri/THIRD-PARTY-NOTICES-RUST.txt`, feito por `node ferramentas/avisos-do-rust.mjs`.
 - O arquivo de teste `testes/dados/terra.bin` (o programa não o usa) foi reduzido do ETOPO5 (NOAA/NGDC, domínio público) e das médias mensais de temperatura e chuva da Universidade de Delaware, de C. J. Willmott e K. Matsuura: "data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov". Detalhes em `testes/dados/LEIAME.md`.

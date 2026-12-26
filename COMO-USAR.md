@@ -90,6 +90,7 @@ Fora dos limites físicos, as fórmulas perdem a confiança. Os avisos continuam
 - **Baixar galáxia** gera um arquivo `.galaxia`, a sua cópia de segurança.
 - Na tela inicial, **Carregar** lista as galáxias salvas e **Abrir arquivo** abre um `.galaxia`.
 - Limpar os dados do site no navegador **apaga** as galáxias salvas nele.
+- No **programa de PC**, os saves ficam no computador, separados dos do navegador, e os arquivos baixados vão para a pasta **Downloads**. Para levar uma galáxia de um para o outro, use **Baixar galáxia** e **Abrir arquivo**.
 - O arquivo guarda os dados, não os modelos 3D: relevo e clima são recalculados ao abrir.
 
 ## Exportar um planeta

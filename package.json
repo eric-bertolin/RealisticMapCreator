@@ -1,7 +1,7 @@
 {
   "name": "realistic-map-creator",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Create a galaxy, a planetary system and a planet with relief, rivers, climate, biomes and resources, computed from physical data.",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "verificar": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "test:tela": "playwright test"
+    "test:tela": "playwright test",
+    "pc": "tauri dev",
+    "pc:montar": "node ferramentas/montar-pc.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.4",
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
     "svelte": "^5.60.2",

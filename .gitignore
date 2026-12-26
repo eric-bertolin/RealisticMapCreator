@@ -9,3 +9,8 @@ playwright-report/
 CLAUDE.md
 .claude/
 .copia-de-seguranca/
+
+# Programa de PC (Tauri)
+src-tauri/target/
+src-tauri/gen/
+lancamento/
